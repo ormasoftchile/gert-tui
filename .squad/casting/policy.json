@@ -1,0 +1,7 @@
+{
+  "version": "1.0",
+  "universe": "blade-runner-1982",
+  "capacity": 8,
+  "allow_overflow": true,
+  "overflow_strategy": ["diegetic_expansion", "thematic_promotion", "structural_mirroring"]
+}

@@ -1,0 +1,10 @@
+{
+  "assignments": [
+    {
+      "assignment_id": "gert-tui-2026-04-28",
+      "universe": "blade-runner-1982",
+      "created_at": "2026-04-28",
+      "agents": ["Deckard", "Roy", "Rachael", "Pris"]
+    }
+  ]
+}
