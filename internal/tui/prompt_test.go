@@ -345,7 +345,7 @@ func TestTUIPromptProviderContextCancellation(t *testing.T) {
 		if err == nil {
 			t.Error("expected error due to context cancellation, got nil")
 		}
-		if err != context.Canceled && !context.Cause(ctx).Error() != "" {
+		if err != context.Canceled {
 			t.Errorf("expected context.Canceled, got %v", err)
 		}
 	case <-time.After(1 * time.Second):
