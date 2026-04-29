@@ -286,7 +286,10 @@ func (m *TUIApp) promptPanelHeight() int {
 		req := m.pendingPrompt.Payload.(input.DecisionRequest)
 		contentLines = len(req.Routes)
 	case "form":
-		contentLines = 3 // label + blank line + input box
+		req := m.pendingPrompt.Payload.(input.FormRequest)
+		// Each field: 1 label + 1 input box (with border = 3 rendered lines) = 3 lines
+		// Plus: 1 blank between fields
+		contentLines = len(req.Fields)*3 + max(0, len(req.Fields)-1)
 	default:
 		contentLines = 1
 	}
@@ -395,29 +398,34 @@ func (m *TUIApp) renderPromptPanel(width, height int) string {
 		req := m.pendingPrompt.Payload.(input.FormRequest)
 		lines = append(lines, PromptTitleStyle.Render(req.Prompt))
 		lines = append(lines, "")
-		if len(req.Fields) > 0 && m.promptFieldIdx < len(req.Fields) {
-			field := req.Fields[m.promptFieldIdx]
+		for i, field := range req.Fields {
 			label := field.Label
 			if field.Required {
 				label += " *"
 			}
-			if len(req.Fields) > 1 {
-				label += fmt.Sprintf(" (%d of %d)", m.promptFieldIdx+1, len(req.Fields))
-			}
 			lines = append(lines, labelStyle.Render(label))
-			inputText := m.promptInput + "█"
-			// Input box width: width-8 = panel border(2) + padding(4) + box border(2)
-			lines = append(lines, PromptInputBoxStyle.Width(width-8).Render(inputText))
-			if field.Hint != "" {
+
+			var val string
+			if i == m.promptFieldIdx {
+				// Active field: live input with cursor
+				val = m.promptInput + "█"
+				lines = append(lines, PromptInputBoxStyle.Width(width-8).Render(val))
+			} else {
+				// Inactive field: show saved value or empty, dimmed
+				if v, ok := m.promptFormData[field.Name]; ok {
+					if s, ok2 := v.(string); ok2 {
+						val = s
+					}
+				}
+				lines = append(lines, PromptInputBoxInactiveStyle.Width(width-8).Render(val))
+			}
+
+			if field.Hint != "" && i == m.promptFieldIdx {
 				lines = append(lines, PromptHintStyle.Render(field.Hint))
 			}
 		}
 		lines = append(lines, "")
-		if m.promptFieldIdx < len(m.pendingPrompt.Payload.(input.FormRequest).Fields)-1 {
-			lines = append(lines, subtextStyle.Render("Type your answer · Enter or Tab for next field"))
-		} else {
-			lines = append(lines, subtextStyle.Render("Type your answer · Enter to submit"))
-		}
+		lines = append(lines, subtextStyle.Render("Tab/↑↓ switch field · Enter to submit"))
 	}
 
 	content := strings.Join(lines, "\n")
@@ -517,11 +525,24 @@ func (m *TUIApp) handlePromptRequest(req PromptRequest) (tea.Model, tea.Cmd) {
 func (m *TUIApp) handlePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "up":
-		if m.promptSel > 0 {
+		if m.pendingPrompt.Kind == "form" {
+			if m.promptFieldIdx > 0 {
+				m.saveFormField()
+				m.promptFieldIdx--
+				m.restoreFormField()
+			}
+		} else if m.promptSel > 0 {
 			m.promptSel--
 		}
 	case "down":
-		if m.pendingPrompt.Kind == "choice" {
+		if m.pendingPrompt.Kind == "form" {
+			req := m.pendingPrompt.Payload.(input.FormRequest)
+			if m.promptFieldIdx < len(req.Fields)-1 {
+				m.saveFormField()
+				m.promptFieldIdx++
+				m.restoreFormField()
+			}
+		} else if m.pendingPrompt.Kind == "choice" {
 			req := m.pendingPrompt.Payload.(input.ChoiceRequest)
 			if m.promptSel < len(req.Options)-1 {
 				m.promptSel++
@@ -532,31 +553,27 @@ func (m *TUIApp) handlePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.promptSel++
 			}
 		}
+	case "tab":
+		if m.pendingPrompt.Kind == "form" {
+			req := m.pendingPrompt.Payload.(input.FormRequest)
+			if m.promptFieldIdx < len(req.Fields)-1 {
+				m.saveFormField()
+				m.promptFieldIdx++
+				m.restoreFormField()
+			}
+		}
+	case "shift+tab":
+		if m.pendingPrompt.Kind == "form" && m.promptFieldIdx > 0 {
+			m.saveFormField()
+			m.promptFieldIdx--
+			m.restoreFormField()
+		}
 	case "backspace":
 		if m.pendingPrompt.Kind == "form" && len(m.promptInput) > 0 {
 			runes := []rune(m.promptInput)
 			m.promptInput = string(runes[:len(runes)-1])
 		}
-	case "tab":
-		if m.pendingPrompt.Kind == "form" {
-			req := m.pendingPrompt.Payload.(input.FormRequest)
-			if m.promptFieldIdx < len(req.Fields)-1 {
-				m.promptFormData[req.Fields[m.promptFieldIdx].Name] = m.promptInput
-				m.promptFieldIdx++
-				m.promptInput = ""
-			}
-		}
 	case "enter":
-		if m.pendingPrompt.Kind == "form" {
-			req := m.pendingPrompt.Payload.(input.FormRequest)
-			if m.promptFieldIdx < len(req.Fields)-1 {
-				// Advance to next field
-				m.promptFormData[req.Fields[m.promptFieldIdx].Name] = m.promptInput
-				m.promptFieldIdx++
-				m.promptInput = ""
-				return m, nil
-			}
-		}
 		return m.submitPrompt()
 	default:
 		if m.pendingPrompt.Kind == "form" && msg.Type == tea.KeyRunes {
@@ -564,6 +581,34 @@ func (m *TUIApp) handlePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// saveFormField saves the current field's input to promptFormData.
+func (m *TUIApp) saveFormField() {
+	if m.pendingPrompt == nil || m.pendingPrompt.Kind != "form" {
+		return
+	}
+	req := m.pendingPrompt.Payload.(input.FormRequest)
+	if m.promptFieldIdx < len(req.Fields) {
+		m.promptFormData[req.Fields[m.promptFieldIdx].Name] = m.promptInput
+	}
+}
+
+// restoreFormField loads the saved value for the current field into promptInput.
+func (m *TUIApp) restoreFormField() {
+	if m.pendingPrompt == nil || m.pendingPrompt.Kind != "form" {
+		return
+	}
+	req := m.pendingPrompt.Payload.(input.FormRequest)
+	if m.promptFieldIdx < len(req.Fields) {
+		if v, ok := m.promptFormData[req.Fields[m.promptFieldIdx].Name]; ok {
+			if s, ok2 := v.(string); ok2 {
+				m.promptInput = s
+				return
+			}
+		}
+	}
+	m.promptInput = ""
 }
 
 // submitPrompt sends the user's response back to the engine.

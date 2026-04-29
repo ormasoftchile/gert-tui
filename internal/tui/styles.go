@@ -55,8 +55,9 @@ var (
 				Italic(true)
 )
 
-// Prompt modal styles
+// Prompt styles
 var (
+	// PromptModalStyle is kept for reference but no longer used in layout rendering.
 	PromptModalStyle = lipgloss.NewStyle().
 				Border(lipgloss.RoundedBorder()).
 				BorderForeground(ColorMauve).
@@ -64,9 +65,22 @@ var (
 				Background(ColorBase).
 				Foreground(ColorText)
 
+	// PromptPanelStyle is the inline bottom panel that replaces the status bar when a prompt is active.
+	PromptPanelStyle = lipgloss.NewStyle().
+				Border(lipgloss.RoundedBorder()).
+				BorderForeground(ColorMauve).
+				Padding(0, 2).
+				Background(ColorBase).
+				Foreground(ColorText)
+
 	PromptTitleStyle = lipgloss.NewStyle().
 				Foreground(ColorMauve).
 				Bold(true)
+
+	// PromptSectionTitleStyle is the header line inside the prompt panel.
+	PromptSectionTitleStyle = lipgloss.NewStyle().
+					Foreground(ColorMauve).
+					Bold(true)
 
 	PromptOptionStyle = lipgloss.NewStyle().
 				Foreground(ColorText).
@@ -81,6 +95,27 @@ var (
 				Foreground(ColorBlue).
 				Background(ColorSurface0).
 				Padding(0, 1)
+
+	// PromptInputBoxStyle is the active text input box within a form prompt.
+	PromptInputBoxStyle = lipgloss.NewStyle().
+					Border(lipgloss.NormalBorder()).
+					BorderForeground(ColorBlue).
+					Padding(0, 1).
+					Foreground(ColorText).
+					Background(ColorSurface0)
+
+	// PromptInputBoxInactiveStyle is for form fields that are not currently focused.
+	PromptInputBoxInactiveStyle = lipgloss.NewStyle().
+					Border(lipgloss.NormalBorder()).
+					BorderForeground(ColorOverlay0).
+					Padding(0, 1).
+					Foreground(ColorOverlay0).
+					Background(ColorSurface0)
+
+	// PromptHintStyle is used for hint text below form fields.
+	PromptHintStyle = lipgloss.NewStyle().
+				Foreground(ColorOverlay0).
+				Italic(true)
 )
 
 // Step status icons
