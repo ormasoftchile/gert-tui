@@ -151,7 +151,7 @@ func (s *LiveSession) translateEvent(evt engine.Event) tea.Msg {
 
 	case "step/output":
 		stepID, _ := evt.Payload["step_id"].(string)
-		text, _ := evt.Payload["output"].(string)
+		text, _ := evt.Payload["line"].(string)
 		return StepOutputMsg{
 			StepID: stepID,
 			Text:   text,
