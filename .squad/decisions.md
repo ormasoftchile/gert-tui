@@ -170,3 +170,78 @@
 **Files:** cmd/gert-tui/runbooks_test.go, runbook_schema_test.go, distribution_test.go (new).  
 **Commit:** 305b0b8 — "test: add runbook schema validation and distribution smoke tests"  
 **Ready for:** Real-world TUI testing and gert engine integration.
+
+## 2026-04-29: TUI Snapshot Testing with teatest
+
+**By:** Pris  
+**Date:** 2026-04-29  
+**Status:** Implemented  
+
+### What
+
+Added automated snapshot testing for TUI rendering using `github.com/charmbracelet/x/exp/teatest` and golden files. Six test cases cover initial render, step lifecycle, prompt modals, narrow terminal degradation, and run completion.
+
+### Why
+
+- **Automated visual regression testing**: Existing tests only verified internal state (step status, run status), not what users actually see rendered in the terminal
+- **Headless verification**: Cristian requested automated TUI rendering tests without manual testing
+- **Complements state tests**: State machine tests verify logic; snapshot tests verify presentation
+- **Human-readable diffs**: Golden files are plain text ANSI renders, making failures easy to debug
+
+### Implementation
+
+**Files created:**
+- `internal/tui/snapshot_test.go` (6 test cases)
+- `internal/tui/testdata/*.golden` (6 golden files)
+
+**Dependencies added:**
+- `github.com/charmbracelet/x/exp/teatest` (official bubbletea testing library)
+
+**Test helpers added:**
+- `WrapPrompt(PromptRequest) promptMsg` in `testing.go`
+
+**Golden file workflow:**
+1. Generate: `go test ./internal/tui/... -run TestSnapshot -update`
+2. Verify: `go test ./internal/tui/... -run TestSnapshot`
+3. Regenerate when layout intentionally changes
+
+### Test Coverage
+
+1. **TestSnapshot_InitialRender**: 3-panel layout, all steps pending (·), status bar
+2. **TestSnapshot_StepRunning**: Step icon changes to ▶ when running
+3. **TestSnapshot_StepCompleted**: Step icon changes to ✓ when done
+4. **TestSnapshot_PromptModal**: Centered modal overlay with choice options
+5. **TestSnapshot_NarrowTerminal**: Graceful degradation message for 40×20 terminal
+6. **TestSnapshot_RunComplete**: All steps ✓, status "COMPLETED"
+
+### Impact
+
+**Positive:**
+- Catches layout bugs, icon rendering issues, color changes automatically
+- Reduces manual TUI testing burden
+- Provides baseline for future UI changes
+
+**Limitations:**
+- Golden files tied to terminal size (80×24 for normal tests)
+- ANSI color codes in golden files may be verbose
+- Layout changes require regenerating golden files
+
+### Alternatives Considered
+
+1. **Manual testing only**: Rejected — too time-consuming, error-prone
+2. **State-only tests**: Existing approach — insufficient for rendering verification
+3. **Screenshot-based tests**: Rejected — requires actual terminal, brittle across platforms
+4. **teatest.TestModel()**: Available but overkill — direct `View()` calls simpler for current needs
+
+### Next Steps
+
+- Consider snapshot tests for keyboard navigation (cursor position, scroll offset)
+- Add output panel scrolling tests (requires step/output event injection)
+- Document golden file regeneration process in README or CONTRIBUTING
+
+### References
+
+- Test file: `internal/tui/snapshot_test.go`
+- Golden files: `internal/tui/testdata/*.golden`
+- teatest docs: https://github.com/charmbracelet/x/tree/main/exp/teatest
+- Pris history: `.squad/agents/pris/history.md` (2026-04-29 entry)
