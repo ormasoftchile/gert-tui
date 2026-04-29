@@ -1,4 +1,4 @@
-apiVersion: v2
+apiVersion: runbook/v2
 id: network-diagnostics
 name: Network Diagnostics
 description: Comprehensive network connectivity diagnostic for pre-deployment health check

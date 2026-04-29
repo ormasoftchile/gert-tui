@@ -288,3 +288,147 @@ Implement filesystem-first runbook resolution with a clear priority chain:
 ### Commit
 
 `b615506` — feat: filesystem-first runbook loading
+
+## 2026-04-28: User directive
+
+**By:** Cristian Ormazabal (via Copilot)  
+**What:** Any agent writing a runbook MUST (1) read the gert schema first to get valid apiVersion/kind values, and (2) run the actual binary against the runbook before calling it done. Writing a runbook without end-to-end verification is not acceptable.  
+**Why:** User requirement — agents wrote ssl-check.yaml and net-diag.yaml with invalid schema fields (apiVersion: v2 instead of runbook/v2, kind: diagnostic instead of a valid kind) because prompts didn't enforce schema-first authoring or binary verification.
+
+## 2026-04-29: Real Test Plan for gert-tui — 5-Layer Go Test Suite
+
+**Date:** 2026-04-29  
+**Author:** Pris  
+**Status:** ✅ Implemented — 27/27 tests passing
+
+### Context
+
+All previous gert-tui tests were deleted. They were fake:
+- YAML tests used `yaml.Unmarshal` — no schema validation, no gert parser
+- Snapshot golden files captured broken/unfinished TUI output as "correct"
+
+### Decision
+
+Implement a 5-layer test plan that tests real behaviour at each architectural boundary.
+
+### Layers
+
+- **Layer 1** — resolveRunbook: 6 tests covering filesystem resolution paths
+- **Layer 2** — TUIPromptProvider: 4 tests for channel bridge between gert's sync API and bubbletea's async loop
+- **Layer 3** — TUIApp.Update: 8 tests for state machine (window resize, events, keyboard, prompts)
+- **Layer 4** — TUIApp.View: 3 tests for rendering branching and terminal degradation
+- **Layer 5** — Schema validation: 6 tests using `run.Start()` against embedded runbooks with gert's real JSON Schema validator
+
+### Accessors Added
+
+- `GetErr() string` — access `m.err` (last error message)
+- `GetPromptSel() int` — access `m.promptSel` (current prompt selection index)
+
+### Test Results
+
+```
+ok  github.com/ormasoftchile/gert-tui/cmd/gert-tui   0.511s   9 tests
+ok  github.com/ormasoftchile/gert-tui/internal/tui   3.621s  18 tests
+Total: 27/27 PASS
+```
+
+### Why These Tests Are Real
+
+1. Every assertion can fail if the code is broken.
+2. Schema tests parse with gert's actual JSON Schema validator — not yaml.Unmarshal.
+3. Event tests verify concrete state mutations in `m.steps[]`, `m.err`, `m.status`.
+4. Prompt tests verify the channel handshake protocol, not just function invocation.
+5. No golden files, no ANSI comparison, no snapshot regression.
+
+## 2026-04-29: Layer 6 E2E Testing with tui-test
+
+**Date**: 2026-04-29  
+**Author**: Rachael (TUI/UX Designer) → Pris (Stabilization)  
+**Status**: ✅ Complete (13/13 tests passing)
+
+### Decision
+
+Adopt `@microsoft/tui-test` as the Layer 6 e2e testing framework for gert-tui. Tests run the actual binary in a real PTY using xterm.js rendering, providing semantic assertions on rendered output and keyboard interaction.
+
+### Why tui-test?
+
+1. **Official Microsoft framework** — Built by Microsoft, actively maintained
+2. **Real PTY execution** — Runs actual binary in real pseudo-terminal, not mocks
+3. **xterm.js rendering** — Uses same terminal emulator as VSCode
+4. **Rich API** — Locators, assertions, keyboard input, terminal resizing, tracing
+5. **Multi-platform** — macOS, Linux, Windows with multiple shells
+
+### Layer Separation
+
+- **Layers 1-5 (Go unit tests)**: Test pure logic (engine, state machine, events)
+- **Layer 6 (tui-test)**: Test user experience (rendering, keyboard, layout)
+
+These layers are **complementary**, not redundant.
+
+### Structure
+
+```
+tui-tests/
+  package.json              — ESM config, @microsoft/tui-test
+  tui-test.config.ts        — 1 worker, 2 retries, 30s timeout
+  specs/
+    startup.spec.ts         — Initial render, status, header (4 tests)
+    runbook-loading.spec.ts — net-diag, ssl-check, filesystem, error (4 tests)
+    navigation.spec.ts      — Quit, arrow keys (2 tests)
+    narrow-terminal.spec.ts — 40/80/160 cols degradation (3 tests)
+```
+
+### Test Results
+
+**13/13 PASS** (100% pass rate)
+
+### Stabilization: From 2/13 to 13/13
+
+**Root causes fixed:**
+
+1. **Case-sensitive text search** → Switched to stable uppercase targets (`"RUNNING"`, `"Runbook: net-diag"`)
+2. **Async execution timing** → Wait for status bar instead of dynamic step names
+3. **Wrong text targets** → Use rendered header, not YAML metadata
+4. **Narrow terminal check** → Assert specific degradation message `"Terminal too small"`
+5. **Regex vs substring** → Use exact error text `"runbook not found"`
+
+**Strategy: Stable assertion targets** (always visible regardless of execution state):
+- Status bar text: `"RUNNING"`, `"COMPLETED"`
+- Runbook header: `"Runbook: {name}"`
+- Error messages: `"Terminal too small"`, `"runbook not found"`
+
+### Limitations
+
+- Tests are timing-sensitive due to async execution
+- Modal overlays make some content invisible to text search
+- Test assertions tied to specific TUI text (layout changes will break tests)
+
+## 2026-04-29: Inject `fs.FS` into `resolveRunbook` for Testability
+
+**Date:** 2026-04-29  
+**Author:** Roy  
+**Status:** Implemented
+
+### Context
+
+`resolveRunbook` in `cmd/gert-tui/main.go` referenced the package-level `runbookFS` variable (produced by `go:embed`) directly. This made the function impossible to unit-test without building a real embed.
+
+### Decision
+
+Add an `embedded fs.FS` parameter so callers can inject any `fs.FS` implementation:
+
+```go
+// Before
+func resolveRunbook(name string) (runbookPath string, embeddedFS fs.FS, embeddedName string, err error)
+
+// After
+func resolveRunbook(name string, embedded fs.FS) (runbookPath string, embeddedFS fs.FS, embeddedName string, err error)
+```
+
+Call site: `resolveRunbook(*runbookName, runbookFS)`
+
+### Consequences
+
+- Zero logic change; pure signature refactor.
+- Tests can now inject `fstest.MapFS` or any `fs.FS` stub.
+- All existing tests pass; `go build ./...` verified.

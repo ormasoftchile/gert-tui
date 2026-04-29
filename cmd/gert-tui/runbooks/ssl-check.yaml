@@ -1,8 +1,8 @@
-apiVersion: v2
+apiVersion: runbook/v2
 id: ssl-certificate-check
 name: SSL Certificate Check
 description: TLS certificate validation sub-runbook
-kind: diagnostic
+kind: composable
 
 flow:
   - step:

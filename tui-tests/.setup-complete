@@ -1,0 +1,36 @@
+✅ tui-test Layer 6 Setup Complete
+
+Directory: /Volumes/Projects/gert-tui/tui-tests/
+
+Files Created:
+- package.json (ESM config, @microsoft/tui-test dependency)
+- tsconfig.json (TypeScript ESM config)
+- tui-test.config.ts (test configuration)
+- README.md (comprehensive testing guide)
+- specs/startup.spec.ts (4 tests)
+- specs/navigation.spec.ts (2 tests)
+- specs/narrow-terminal.spec.ts (3 tests)
+- specs/runbook-loading.spec.ts (4 tests)
+
+Total: 13 test cases, 192 lines of test code
+
+Dependencies Installed:
+- @microsoft/tui-test (latest)
+- @types/node (^20.0.0)
+- typescript (^5.0.0)
+- + 120 packages total
+
+Integration:
+- Makefile: test-e2e target added
+- .gitignore: tui-tests/node_modules/, tui-traces/, dist/
+
+Documentation:
+- .squad/agents/rachael/history.md: Learnings section updated
+- .squad/decisions/inbox/rachael-tui-test-layer6.md: Decision doc created
+
+To Run:
+  make build        # Build binary first (REQUIRED)
+  make test-e2e     # Run all e2e tests
+
+Created: 2026-04-28
+Author: Rachael (TUI/UX Designer)

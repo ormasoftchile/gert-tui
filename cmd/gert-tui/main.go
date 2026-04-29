@@ -20,7 +20,7 @@ import (
 // Priority:
 //  1. Explicit path (contains "/" or ends in ".yaml") → filesystem only
 //  2. Name: current dir → ~/.config/gert-tui/runbooks/ → embedded FS
-func resolveRunbook(name string) (runbookPath string, embeddedFS fs.FS, embeddedName string, err error) {
+func resolveRunbook(name string, embedded fs.FS) (runbookPath string, embeddedFS fs.FS, embeddedName string, err error) {
 	// Explicit file path — load directly, no fallback
 	if strings.Contains(name, "/") || strings.HasSuffix(name, ".yaml") {
 		return name, nil, "", nil
@@ -43,8 +43,8 @@ func resolveRunbook(name string) (runbookPath string, embeddedFS fs.FS, embedded
 
 	// 2c. Embedded FS
 	embeddedKey := "runbooks/" + filename
-	if _, fsErr := fs.Stat(runbookFS, embeddedKey); fsErr == nil {
-		return "", runbookFS, embeddedKey, nil
+	if _, fsErr := fs.Stat(embedded, embeddedKey); fsErr == nil {
+		return "", embedded, embeddedKey, nil
 	}
 
 	return "", nil, "", fmt.Errorf("runbook not found: %s", name)
@@ -56,7 +56,7 @@ func main() {
 
 	ctx := context.Background()
 
-	runbookPath, embeddedFS, embeddedName, err := resolveRunbook(*runbookName)
+	runbookPath, embeddedFS, embeddedName, err := resolveRunbook(*runbookName, runbookFS)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)

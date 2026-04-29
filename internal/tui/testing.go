@@ -44,6 +44,10 @@ func (m *TUIApp) GetRunStatus() string { return m.status }
 
 func (m *TUIApp) HasPendingPrompt() bool { return m.pendingPrompt != nil }
 
+func (m *TUIApp) GetErr() string { return m.err }
+
+func (m *TUIApp) GetPromptSel() int { return m.promptSel }
+
 func (m *TUIApp) GetPendingPrompt() PromptRequestMsg {
 	if m.pendingPrompt == nil {
 		return PromptRequestMsg{}

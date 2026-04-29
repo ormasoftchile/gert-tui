@@ -221,3 +221,14 @@ Integration complete. gert-tui is now a functioning, buildable binary with full 
 **Build & Test:** `go build ./cmd/gert-tui/` ✓ | `go test ./... -count=1` ✓ (2 packages)
 
 **Commit:** `b615506` — "feat: filesystem-first runbook loading"
+
+## 2026-04-30: Make resolveRunbook Testable (Signature Refactor)
+
+**Date:** 2026-04-30
+**Task:** Add `embedded fs.FS` parameter to `resolveRunbook` so tests can inject a fake FS (requested by Cristian).
+
+**Change:** Signature updated from `resolveRunbook(name string)` to `resolveRunbook(name string, embedded fs.FS)`. Internal reference to global `runbookFS` replaced with `embedded`. Call site in `main()` updated to pass `runbookFS` explicitly.
+
+**Zero logic change** — only parameter threading.
+
+**Build:** `go build ./...` ✓

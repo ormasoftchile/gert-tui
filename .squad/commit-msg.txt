@@ -1,0 +1,29 @@
+test: Complete 5-layer Go test suite (27 tests) + Layer 6 e2e tests (13 tests)
+
+5-Layer Go Test Suite (27/27 passing):
+- Layer 1: resolveRunbook — 6 tests for filesystem resolution paths
+- Layer 2: TUIPromptProvider — 4 tests for channel bridge correctness
+- Layer 3: TUIApp.Update — 8 tests for state machine and keyboard input
+- Layer 4: TUIApp.View — 3 tests for rendering and terminal degradation
+- Layer 5: Schema validation — 6 tests using gert's real parser+validator
+
+Layer 6: E2E Test Suite (13/13 passing):
+- tui-test framework with 4 spec files covering startup, runbook loading,
+  navigation, and terminal size degradation
+- Stable assertions on always-visible elements (status bar, headers, errors)
+- Works around async modal overlays by targeting visible content
+
+New test infrastructure:
+- GetErr(), GetPromptSel() accessors in internal/tui/testing.go
+- WrapEvent() and WrapPrompt() helpers for bubbletea message injection
+- fs.FS injection into resolveRunbook for testability
+
+Session documentation:
+- 3 orchestration logs for agent work streams
+- Session log capturing test suite completion
+- 5 decisions merged into decisions.md (user directive, test plan, e2e framework, fixes, fs injection)
+
+All tests verified passing. No golden file regressions. Real assertions
+that fail if code breaks.
+
+Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>

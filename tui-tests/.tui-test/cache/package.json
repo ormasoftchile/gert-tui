@@ -1,0 +1,15 @@
+{
+  "name": "gert-tui-tests",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "tui-test",
+    "test:trace": "tui-test --trace"
+  },
+  "devDependencies": {
+    "@microsoft/tui-test": "latest",
+    "@types/node": "^20.0.0",
+    "typescript": "^5.0.0"
+  }
+}

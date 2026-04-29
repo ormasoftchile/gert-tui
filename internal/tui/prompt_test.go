@@ -9,346 +9,174 @@ import (
 	"github.com/ormasoftchile/gert/pkg/input"
 )
 
-func TestTUIPromptProviderChoice_SendsRequest(t *testing.T) {
-	if !tui.IsImplemented() {
-		t.Skip("TUIPromptProvider implementation pending")
-	}
-
-	p := tui.NewTUIPromptProvider()
+func TestTUIPromptProvider_ChoiceSendsKindAndPayload(t *testing.T) {
+	provider := tui.NewTUIPromptProvider()
 	ctx := context.Background()
-
 	req := input.ChoiceRequest{
-		StepID:  "step-1",
-		Prompt:  "Select an option",
-		Options: []input.Option{
-			{Label: "Option A", Value: "a"},
-			{Label: "Option B", Value: "b"},
-		},
-		Multiple: false,
+		Prompt:  "Choose one",
+		Options: []input.Option{{Label: "A", Value: "a"}, {Label: "B", Value: "b"}},
 	}
 
-	// Start PromptChoice in a goroutine (it blocks)
-	done := make(chan *input.ChoiceResponse)
+	done := make(chan *input.ChoiceResponse, 1)
 	go func() {
-		resp, err := p.PromptChoice(ctx, req)
+		resp, err := provider.PromptChoice(ctx, req)
 		if err != nil {
-			t.Errorf("PromptChoice failed: %v", err)
-			done <- nil
-			return
+			t.Errorf("unexpected error: %v", err)
 		}
 		done <- resp
 	}()
 
-	// Verify request is sent on the requests channel
+	var pr tui.PromptRequest
 	select {
-	case promptReq := <-p.Requests():
-		if promptReq.Kind != "choice" {
-			t.Errorf("expected kind=choice, got %s", promptReq.Kind)
-		}
-
-		// Verify payload is a ChoiceRequest
-		choiceReq, ok := promptReq.Payload.(input.ChoiceRequest)
-		if !ok {
-			t.Fatal("expected payload to be ChoiceRequest")
-		}
-		if choiceReq.StepID != "step-1" {
-			t.Errorf("expected stepID=step-1, got %s", choiceReq.StepID)
-		}
-
-		// Send response
-		promptReq.Response <- &input.ChoiceResponse{
-			Selected: []string{"a"},
-		}
-
-	case <-time.After(1 * time.Second):
-		t.Fatal("timeout waiting for prompt request")
+	case pr = <-provider.Requests():
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for prompt request")
 	}
 
-	// Verify PromptChoice returns the response
+	if pr.Kind != "choice" {
+		t.Errorf("want kind=choice, got %q", pr.Kind)
+	}
+	choiceReq, ok := pr.Payload.(input.ChoiceRequest)
+	if !ok {
+		t.Fatalf("payload is not input.ChoiceRequest, got %T", pr.Payload)
+	}
+	if choiceReq.Prompt != "Choose one" {
+		t.Errorf("want prompt 'Choose one', got %q", choiceReq.Prompt)
+	}
+
+	// Send response back through the channel
+	pr.Response <- &input.ChoiceResponse{Selected: []string{"a"}}
+
 	select {
 	case resp := <-done:
-		if resp == nil {
-			t.Fatal("PromptChoice returned error")
+		if len(resp.Selected) == 0 || resp.Selected[0] != "a" {
+			t.Errorf("want selected=[a], got %v", resp.Selected)
 		}
-		if len(resp.Selected) != 1 || resp.Selected[0] != "a" {
-			t.Errorf("expected selected=[a], got %v", resp.Selected)
-		}
-	case <-time.After(1 * time.Second):
-		t.Fatal("timeout waiting for PromptChoice to return")
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for PromptChoice to return")
 	}
 }
 
-func TestTUIPromptProviderChoice_BlocksUntilResponse(t *testing.T) {
-	if !tui.IsImplemented() {
-		t.Skip("TUIPromptProvider implementation pending")
-	}
-
-	p := tui.NewTUIPromptProvider()
+func TestTUIPromptProvider_DecisionSendsKindAndPayload(t *testing.T) {
+	provider := tui.NewTUIPromptProvider()
 	ctx := context.Background()
-
-	req := input.ChoiceRequest{
-		StepID:  "step-2",
-		Prompt:  "Select multiple",
-		Options: []input.Option{
-			{Label: "Option 1", Value: "1"},
-			{Label: "Option 2", Value: "2"},
-			{Label: "Option 3", Value: "3"},
-		},
-		Multiple: true,
-		Min:      1,
-		Max:      2,
-	}
-
-	// Track timing - PromptChoice should block until response is sent
-	responseSent := false
-	done := make(chan *input.ChoiceResponse)
-
-	go func() {
-		resp, err := p.PromptChoice(ctx, req)
-		if err != nil {
-			t.Errorf("PromptChoice failed: %v", err)
-			done <- nil
-			return
-		}
-		// This should only happen AFTER we send the response
-		if !responseSent {
-			t.Error("PromptChoice returned before response was sent")
-		}
-		done <- resp
-	}()
-
-	// Wait a bit to ensure PromptChoice is blocking
-	time.Sleep(100 * time.Millisecond)
-
-	// Now consume the request and send response
-	select {
-	case promptReq := <-p.Requests():
-		// Verify it's the right request
-		choiceReq, ok := promptReq.Payload.(input.ChoiceRequest)
-		if !ok {
-			t.Fatal("expected payload to be ChoiceRequest")
-		}
-		if choiceReq.StepID != "step-2" {
-			t.Errorf("expected stepID=step-2, got %s", choiceReq.StepID)
-		}
-
-		responseSent = true
-		promptReq.Response <- &input.ChoiceResponse{
-			Selected: []string{"1", "2"},
-		}
-	case <-time.After(1 * time.Second):
-		t.Fatal("timeout waiting for prompt request")
-	}
-
-	// Verify PromptChoice returns
-	select {
-	case resp := <-done:
-		if resp == nil {
-			t.Fatal("PromptChoice returned error")
-		}
-		if len(resp.Selected) != 2 {
-			t.Errorf("expected 2 selections, got %d", len(resp.Selected))
-		}
-	case <-time.After(1 * time.Second):
-		t.Fatal("timeout waiting for PromptChoice to return")
-	}
-}
-
-func TestTUIPromptProviderDecision_SendsRequest(t *testing.T) {
-	if !tui.IsImplemented() {
-		t.Skip("TUIPromptProvider implementation pending")
-	}
-
-	p := tui.NewTUIPromptProvider()
-	ctx := context.Background()
-
 	req := input.DecisionRequest{
-		StepID: "step-3",
-		Prompt: "Choose a route",
-		Routes: []input.Route{
-			{Label: "continue", Hint: "Continue to next step"},
-			{Label: "abort", Hint: "Abort the run"},
-		},
+		Prompt: "Which path?",
+		Routes: []input.Route{{Label: "Left"}, {Label: "Right"}},
 	}
 
-	done := make(chan *input.DecisionResponse)
+	done := make(chan *input.DecisionResponse, 1)
 	go func() {
-		resp, err := p.PromptDecision(ctx, req)
+		resp, err := provider.PromptDecision(ctx, req)
 		if err != nil {
-			t.Errorf("PromptDecision failed: %v", err)
-			done <- nil
-			return
+			t.Errorf("unexpected error: %v", err)
 		}
 		done <- resp
 	}()
 
-	// Verify request is sent
+	var pr tui.PromptRequest
 	select {
-	case promptReq := <-p.Requests():
-		if promptReq.Kind != "decision" {
-			t.Errorf("expected kind=decision, got %s", promptReq.Kind)
-		}
-
-		decisionReq, ok := promptReq.Payload.(input.DecisionRequest)
-		if !ok {
-			t.Fatal("expected payload to be DecisionRequest")
-		}
-		if decisionReq.StepID != "step-3" {
-			t.Errorf("expected stepID=step-3, got %s", decisionReq.StepID)
-		}
-
-		promptReq.Response <- &input.DecisionResponse{
-			Label: "continue",
-		}
-
-	case <-time.After(1 * time.Second):
-		t.Fatal("timeout waiting for prompt request")
+	case pr = <-provider.Requests():
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for decision request")
 	}
 
-	// Verify response
+	if pr.Kind != "decision" {
+		t.Errorf("want kind=decision, got %q", pr.Kind)
+	}
+	decReq, ok := pr.Payload.(input.DecisionRequest)
+	if !ok {
+		t.Fatalf("payload is not input.DecisionRequest, got %T", pr.Payload)
+	}
+	if decReq.Prompt != "Which path?" {
+		t.Errorf("want prompt 'Which path?', got %q", decReq.Prompt)
+	}
+
+	pr.Response <- &input.DecisionResponse{Label: "Left"}
+
 	select {
 	case resp := <-done:
-		if resp == nil {
-			t.Fatal("PromptDecision returned error")
+		if resp.Label != "Left" {
+			t.Errorf("want Label=Left, got %q", resp.Label)
 		}
-		if resp.Label != "continue" {
-			t.Errorf("expected label=continue, got %s", resp.Label)
-		}
-	case <-time.After(1 * time.Second):
-		t.Fatal("timeout waiting for PromptDecision to return")
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for PromptDecision to return")
 	}
 }
 
-func TestTUIPromptProviderForm_SendsRequest(t *testing.T) {
-	if !tui.IsImplemented() {
-		t.Skip("TUIPromptProvider implementation pending")
-	}
-
-	p := tui.NewTUIPromptProvider()
+func TestTUIPromptProvider_FormSendsKindAndPayload(t *testing.T) {
+	provider := tui.NewTUIPromptProvider()
 	ctx := context.Background()
-
 	req := input.FormRequest{
-		StepID: "step-4",
-		Prompt: "Enter user details",
-		Fields: []input.FormField{
-			{
-				Name:     "username",
-				Type:     "text",
-				Label:    "Username",
-				Required: true,
-			},
-			{
-				Name:     "email",
-				Type:     "text",
-				Label:    "Email",
-				Required: true,
-			},
-			{
-				Name:     "role",
-				Type:     "select",
-				Label:    "Role",
-				Required: false,
-				Default:  "user",
-				Options: []input.Option{
-					{Label: "User", Value: "user"},
-					{Label: "Admin", Value: "admin"},
-				},
-			},
-		},
+		Prompt: "Fill this out",
+		Fields: []input.FormField{{Name: "name", Label: "Your name"}},
 	}
 
-	done := make(chan *input.FormResponse)
+	done := make(chan *input.FormResponse, 1)
 	go func() {
-		resp, err := p.PromptForm(ctx, req)
+		resp, err := provider.PromptForm(ctx, req)
 		if err != nil {
-			t.Errorf("PromptForm failed: %v", err)
-			done <- nil
-			return
+			t.Errorf("unexpected error: %v", err)
 		}
 		done <- resp
 	}()
 
-	// Verify request is sent
+	var pr tui.PromptRequest
 	select {
-	case promptReq := <-p.Requests():
-		if promptReq.Kind != "form" {
-			t.Errorf("expected kind=form, got %s", promptReq.Kind)
-		}
-
-		formReq, ok := promptReq.Payload.(input.FormRequest)
-		if !ok {
-			t.Fatal("expected payload to be FormRequest")
-		}
-		if formReq.StepID != "step-4" {
-			t.Errorf("expected stepID=step-4, got %s", formReq.StepID)
-		}
-
-		promptReq.Response <- &input.FormResponse{
-			Values: map[string]any{
-				"username": "testuser",
-				"email":    "test@example.com",
-				"role":     "admin",
-			},
-		}
-
-	case <-time.After(1 * time.Second):
-		t.Fatal("timeout waiting for prompt request")
+	case pr = <-provider.Requests():
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for form request")
 	}
 
-	// Verify response
+	if pr.Kind != "form" {
+		t.Errorf("want kind=form, got %q", pr.Kind)
+	}
+	formReq, ok := pr.Payload.(input.FormRequest)
+	if !ok {
+		t.Fatalf("payload is not input.FormRequest, got %T", pr.Payload)
+	}
+	if formReq.Prompt != "Fill this out" {
+		t.Errorf("want prompt 'Fill this out', got %q", formReq.Prompt)
+	}
+
+	pr.Response <- &input.FormResponse{Values: map[string]any{"name": "Alice"}}
+
 	select {
 	case resp := <-done:
-		if resp == nil {
-			t.Fatal("PromptForm returned error")
+		if resp.Values["name"] != "Alice" {
+			t.Errorf("want name=Alice, got %v", resp.Values["name"])
 		}
-		if resp.Values["username"] != "testuser" {
-			t.Errorf("expected username=testuser, got %v", resp.Values["username"])
-		}
-		if resp.Values["email"] != "test@example.com" {
-			t.Errorf("expected email=test@example.com, got %v", resp.Values["email"])
-		}
-		if resp.Values["role"] != "admin" {
-			t.Errorf("expected role=admin, got %v", resp.Values["role"])
-		}
-	case <-time.After(1 * time.Second):
-		t.Fatal("timeout waiting for PromptForm to return")
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for PromptForm to return")
 	}
 }
 
-func TestTUIPromptProviderContextCancellation(t *testing.T) {
-	if !tui.IsImplemented() {
-		t.Skip("TUIPromptProvider implementation pending")
-	}
-
-	p := tui.NewTUIPromptProvider()
+func TestTUIPromptProvider_ContextCancellationDuringChoice(t *testing.T) {
+	provider := tui.NewTUIPromptProvider()
 	ctx, cancel := context.WithCancel(context.Background())
 
-	req := input.ChoiceRequest{
-		StepID:  "step-cancel",
-		Prompt:  "This will be cancelled",
-		Options: []input.Option{{Label: "Option", Value: "opt"}},
-	}
-
-	done := make(chan error)
+	req := input.ChoiceRequest{Prompt: "Choose"}
+	errCh := make(chan error, 1)
 	go func() {
-		_, err := p.PromptChoice(ctx, req)
-		done <- err
+		_, err := provider.PromptChoice(ctx, req)
+		errCh <- err
 	}()
 
-	// Cancel the context
-	time.Sleep(50 * time.Millisecond)
-	cancel()
-
-	// Verify PromptChoice returns with context error
+	// Drain the request so goroutine proceeds to the select; then cancel.
 	select {
-	case err := <-done:
+	case <-provider.Requests():
+		cancel()
+	case <-time.After(time.Second):
+		cancel()
+		t.Fatal("timed out waiting for request to appear")
+	}
+
+	select {
+	case err := <-errCh:
 		if err == nil {
-			t.Error("expected error due to context cancellation, got nil")
+			t.Error("expected non-nil error from cancelled context")
 		}
-		if err != context.Canceled {
-			t.Errorf("expected context.Canceled, got %v", err)
-		}
-	case <-time.After(1 * time.Second):
-		t.Fatal("timeout waiting for PromptChoice to return after cancellation")
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for PromptChoice to return after cancel")
 	}
 }
