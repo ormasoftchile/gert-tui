@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ormasoftchile/gert/pkg/engine"
 	"github.com/ormasoftchile/gert/pkg/run"
 
 	"github.com/ormasoftchile/gert-tui/internal/session"
@@ -66,21 +67,31 @@ func main() {
 	// 1. Create the prompt bridge (implements input.PromptProvider)
 	bridge := session.NewPromptBridge()
 
-	// 2. Start gert engine via pkg/run
+	// 2. Sub-engine event channel: receives step/output events from branch/iterate
+	// arm steps whose events never appear in the main RunHandle.Events() channel.
+	subEventsCh := make(chan engine.Event, 64)
+
+	// 3. Start gert engine via pkg/run
 	handle, err := run.Start(ctx, run.Config{
 		RunbookPath:    runbookPath,
 		RunbookFS:      embeddedFS,
 		RunbookName:    embeddedName,
 		Client:         "tui",
 		PromptProvider: bridge,
+		OnSubEvent: func(evt engine.Event) {
+			select {
+			case subEventsCh <- evt:
+			default: // drop if full; best-effort
+			}
+		},
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error loading runbook: %v\n", err)
 		os.Exit(1)
 	}
 
-	// 3. Create a LiveSession that wraps the handle and bridge
-	sess := session.NewLiveSession(handle, bridge)
+	// 4. Create a LiveSession that wraps the handle and bridge
+	sess := session.NewLiveSession(handle, bridge, subEventsCh)
 	sess.Start(ctx)
 
 	// 4. Create TUI app with the session

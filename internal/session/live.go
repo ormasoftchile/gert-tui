@@ -14,29 +14,33 @@ import (
 // It wraps an engine.RunHandle and PromptBridge to translate engine events
 // and prompts into typed bubbletea messages.
 type LiveSession struct {
-	handle  engine.RunHandle
-	bridge  *PromptBridge
-	msgs    chan tea.Msg
-	pending *PromptRequest
-	mu      sync.Mutex
+	handle    engine.RunHandle
+	bridge    *PromptBridge
+	msgs      chan tea.Msg
+	pending   *PromptRequest
+	mu        sync.Mutex
+	subEvents <-chan engine.Event // optional: events from sub-engines
 }
 
 // NewLiveSession creates a new LiveSession.
 // The bridge must be the same PromptBridge that was passed to the engine
 // as its PromptProvider.
-func NewLiveSession(handle engine.RunHandle, bridge *PromptBridge) *LiveSession {
-	return &LiveSession{
+// An optional subEvents channel receives events from branch/iterate sub-engines.
+func NewLiveSession(handle engine.RunHandle, bridge *PromptBridge, subEvents ...<-chan engine.Event) *LiveSession {
+	s := &LiveSession{
 		handle: handle,
 		bridge: bridge,
 		msgs:   make(chan tea.Msg, 32),
 	}
+	if len(subEvents) > 0 {
+		s.subEvents = subEvents[0]
+	}
+	return s
 }
 
 // Start implements Session.Start.
-// It spawns three goroutines:
-// 1. Event loop: drains handle.Events() and translates to tea.Msg
-// 2. Engine loop: calls handle.Next() repeatedly until completion
-// 3. Prompt loop: drains bridge.Requests() and translates to tea.Msg
+// It spawns goroutines to drain engine events, drive Next(), bridge prompts,
+// and (if provided) drain sub-engine events.
 func (s *LiveSession) Start(ctx context.Context) {
 	// Goroutine 1: drain engine events
 	go func() {
@@ -95,6 +99,26 @@ func (s *LiveSession) Start(ctx context.Context) {
 			}
 		}
 	}()
+
+	// Goroutine 4: drain sub-engine events (branch/iterate arm steps)
+	if s.subEvents != nil {
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case evt, ok := <-s.subEvents:
+					if !ok {
+						return
+					}
+					msg := s.translateEvent(evt)
+					if msg != nil {
+						s.msgs <- msg
+					}
+				}
+			}
+		}()
+	}
 }
 
 // Msgs implements Session.Msgs.
