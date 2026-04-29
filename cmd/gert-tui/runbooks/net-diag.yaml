@@ -1,0 +1,170 @@
+apiVersion: v2
+id: network-diagnostics
+name: Network Diagnostics
+description: Comprehensive network connectivity diagnostic for pre-deployment health check
+kind: mitigation
+
+flow:
+  - step:
+      id: dns-check
+      type: cli
+      title: Check DNS resolution
+      run: "nslookup github.com"
+
+  - step:
+      id: internet-check
+      type: cli
+      title: Check internet reachability
+      run: "ping -c 3 8.8.8.8"
+
+  - step:
+      id: https-check
+      type: cli
+      title: Check HTTPS connectivity
+      run: "curl -sI --max-time 5 https://github.com"
+
+  - step:
+      id: check-status
+      type: choice
+      prompt: "Did all three checks pass?"
+      variable: all_passed
+      options:
+        - label: "Yes, all passed"
+          value: "all_pass"
+          hint: "DNS, ping, and HTTPS all succeeded"
+        - label: "DNS failed"
+          value: "dns_fail"
+          hint: "nslookup did not resolve"
+        - label: "Ping failed but DNS worked"
+          value: "routing_fail"
+          hint: "DNS resolved but ping timed out"
+        - label: "HTTPS failed but ping worked"
+          value: "tls_fail"
+          hint: "Ping succeeded but HTTPS connection failed"
+
+  - step:
+      id: branch-diagnostics
+      type: branch
+      branches:
+        - condition: "vars.all_passed == 'dns_fail'"
+          label: "DNS Troubleshooting"
+          steps:
+            - step:
+                id: dns-resolver-check
+                type: cli
+                title: Check DNS resolver configuration
+                run: "cat /etc/resolv.conf"
+
+            - step:
+                id: alt-dns-test
+                type: cli
+                title: Test with alternate DNS server
+                run: "nslookup github.com 1.1.1.1"
+
+            - step:
+                id: dns-evidence
+                type: collector
+                prompt: "DNS troubleshooting evidence"
+                fields:
+                  - name: dns_config
+                    type: text
+                    label: "DNS resolver config from /etc/resolv.conf"
+                    required: true
+                    multiline: true
+                    hint: "Paste nameserver entries"
+
+                  - name: alt_dns_result
+                    type: text
+                    label: "Result from alternate DNS test (1.1.1.1)"
+                    required: true
+                    multiline: true
+
+        - condition: "vars.all_passed == 'routing_fail'"
+          label: "Routing Diagnostics"
+          steps:
+            - step:
+                id: traceroute-check
+                type: cli
+                title: Trace route to 8.8.8.8
+                run: "traceroute -m 10 -w 2 8.8.8.8 || echo 'traceroute not available'"
+
+            - step:
+                id: default-gateway
+                type: cli
+                title: Check default gateway
+                run: "netstat -nr | grep default || ip route | grep default"
+
+            - step:
+                id: routing-evidence
+                type: collector
+                prompt: "Routing diagnostics evidence"
+                fields:
+                  - name: traceroute_output
+                    type: text
+                    label: "Traceroute output (first 10 hops)"
+                    required: true
+                    multiline: true
+
+                  - name: gateway_config
+                    type: text
+                    label: "Default gateway configuration"
+                    required: true
+
+        - condition: "vars.all_passed == 'tls_fail'"
+          label: "TLS/Proxy Diagnostics"
+          steps:
+            - step:
+                id: ssl-check-include
+                type: include
+                include:
+                  runbook: ssl-check.yaml
+
+            - step:
+                id: proxy-check
+                type: cli
+                title: Check proxy environment variables
+                run: "env | grep -i proxy || echo 'No proxy variables set'"
+
+            - step:
+                id: tls-evidence
+                type: collector
+                prompt: "TLS/Proxy diagnostics evidence"
+                fields:
+                  - name: proxy_config
+                    type: text
+                    label: "Proxy environment variables"
+                    required: false
+                    multiline: true
+                    hint: "HTTP_PROXY, HTTPS_PROXY, NO_PROXY if set"
+
+        - condition: "vars.all_passed == 'all_pass'"
+          label: "Network Health Certification"
+          steps:
+            - step:
+                id: port-check
+                type: cli
+                title: Check listening ports
+                run: "netstat -an | grep LISTEN | head -10"
+
+  - step:
+      id: final-certification
+      type: collector
+      prompt: "Network diagnostic certification"
+      fields:
+        - name: certification_notes
+          type: text
+          label: "Enter certification notes for pre-deployment health check"
+          required: true
+          multiline: true
+          hint: "Summarize network readiness status"
+
+        - name: deployment_approved
+          type: boolean
+          label: "Approve network for deployment?"
+          required: true
+
+        - name: certifier_name
+          type: text
+          label: "Your name"
+          required: true
+          hint: "Engineer certifying this diagnostic"

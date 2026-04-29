@@ -1,0 +1,57 @@
+apiVersion: v2
+id: ssl-certificate-check
+name: SSL Certificate Check
+description: TLS certificate validation sub-runbook
+kind: diagnostic
+
+flow:
+  - step:
+      id: openssl-connect
+      type: cli
+      title: Check SSL certificate with OpenSSL
+      run: "timeout 10 openssl s_client -connect github.com:443 -brief 2>&1 || echo 'OpenSSL connection failed'"
+
+  - step:
+      id: cert-validation
+      type: choice
+      prompt: "Does the certificate appear valid?"
+      variable: cert_valid
+      options:
+        - label: "Yes, certificate is valid"
+          value: "valid"
+          hint: "No errors, verification OK"
+        - label: "No, certificate errors detected"
+          value: "invalid"
+          hint: "Verification failed or expired"
+        - label: "Connection failed"
+          value: "connect_fail"
+          hint: "Could not establish SSL connection"
+
+  - step:
+      id: cert-details
+      type: collector
+      prompt: "SSL certificate details"
+      fields:
+        - name: cert_subject
+          type: text
+          label: "Certificate subject (CN)"
+          required: false
+          hint: "From openssl output"
+
+        - name: cert_issuer
+          type: text
+          label: "Certificate issuer"
+          required: false
+
+        - name: cert_expiry
+          type: text
+          label: "Certificate expiration date"
+          required: false
+          hint: "notAfter field"
+
+        - name: verification_errors
+          type: text
+          label: "Verification errors (if any)"
+          required: false
+          multiline: true
+          hint: "Paste error messages from openssl output"
