@@ -223,6 +223,7 @@ func (s *LiveSession) translatePromptRequest(req PromptRequest) tea.Msg {
 				Label:    f.Label,
 				Required: f.Required,
 				Hint:     f.Hint,
+				FromStep: f.FromStep,
 			}
 		}
 		return FormRequestMsg{

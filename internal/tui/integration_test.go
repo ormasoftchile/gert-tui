@@ -275,3 +275,53 @@ func TestTUI_ChoiceThenForm_FullFlow(t *testing.T) {
 		t.Errorf("want response[1].Values['evidence']='evidence text', got %v", responses[1].Values["evidence"])
 	}
 }
+
+// TestTUI_CollectorAutoPopulatesFromStepOutput verifies that when a FormRequestMsg
+// contains fields with FromStep set, the TUIApp pre-populates those fields with the
+// accumulated stdout captured from the named step.
+//
+// Script:
+//   StepStarted("cli-step-1")  →  StepOutput("cli-step-1", "hello world")
+//   StepCompleted("cli-step-1")  →  FormRequest with field{FromStep: "cli-step-1"}
+//
+// Assert: form's initial value for the field == "hello world" (no typing required).
+func TestTUI_CollectorAutoPopulatesFromStepOutput(t *testing.T) {
+	script := session.NewScript().
+		EmitStepStarted("cli-step-1", "Run diagnostic", "cli").
+		EmitStepOutput("cli-step-1", "hello world").
+		EmitStepCompleted("cli-step-1").
+		AskForm("collect-1", "Review collected output", []session.FormField{
+			{Name: "captured", Label: "Captured output", Required: true, FromStep: "cli-step-1"},
+			{Name: "notes", Label: "Additional notes", Required: false},
+		})
+
+	fake := session.NewFakeSession(script)
+	app := tui.NewTUIApp(fake, "test-autopopulate")
+	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	app = m.(*tui.TUIApp)
+	fake.Start(context.Background())
+
+	// Drain until the form interaction is active.
+	app = drainUntil(t, app, fake, func(a *tui.TUIApp) bool {
+		return a.HasActiveInteraction() && a.GetActiveInteractionKind() == "form"
+	}, 5*time.Second)
+
+	if !app.HasActiveInteraction() {
+		t.Fatal("expected active form interaction")
+	}
+
+	// The step output should have been accumulated.
+	if got := app.GetStepOutputStr("cli-step-1"); got != "hello world" {
+		t.Errorf("want step output 'hello world', got %q", got)
+	}
+
+	// The form field should be pre-populated from the step output — no typing needed.
+	if got := app.GetActiveFormFieldValue("captured"); got != "hello world" {
+		t.Errorf("want form field 'captured' pre-filled with 'hello world', got %q", got)
+	}
+
+	// The field without FromStep should be empty.
+	if got := app.GetActiveFormFieldValue("notes"); got != "" {
+		t.Errorf("want form field 'notes' to be empty (no from_step), got %q", got)
+	}
+}

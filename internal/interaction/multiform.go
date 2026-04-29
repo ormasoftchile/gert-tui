@@ -21,9 +21,19 @@ type MultiFormModel = MultiFieldFormModel
 
 // NewMultiFieldFormModel creates a new MultiFieldFormModel from a FormRequestMsg.
 func NewMultiFieldFormModel(msg session.FormRequestMsg) MultiFieldFormModel {
+	return NewMultiFieldFormModelWithValues(msg, nil)
+}
+
+// NewMultiFieldFormModelWithValues creates a new MultiFieldFormModel with pre-filled initial values.
+// initialValues maps field name → pre-filled string. Fields not present in initialValues start empty.
+func NewMultiFieldFormModelWithValues(msg session.FormRequestMsg, initialValues map[string]string) MultiFieldFormModel {
 	values := make(map[string]string)
 	for _, field := range msg.Fields {
-		values[field.Name] = ""
+		if v, ok := initialValues[field.Name]; ok {
+			values[field.Name] = v
+		} else {
+			values[field.Name] = ""
+		}
 	}
 	return MultiFieldFormModel{
 		stepID:    msg.StepID,
@@ -50,6 +60,11 @@ func NewMultiFormModel(stepID, prompt string, fields []session.FormField) MultiF
 		activeIdx: 0,
 		err:       "",
 	}
+}
+
+// FieldValue returns the current value of a named field. Used by tests.
+func (m MultiFieldFormModel) FieldValue(name string) string {
+	return m.values[name]
 }
 
 // Init implements tea.Model.

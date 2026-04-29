@@ -748,3 +748,74 @@ When `app.Update(sessionMsg)` returns a `tea.Cmd`, that cmd is `waitForSessionMs
 **Added:** `func (a *TUIApp) IsRunCompleted() bool` to `internal/tui/testing.go`.
 
 **Full suite result:** All 5 packages pass after fixes.
+
+## 2026-05-XX: Auto-Populate Collector Form Fields from CLI Step Output
+
+**Task:** Auto-populate collector form fields from the stdout of preceding CLI steps.
+
+**Problem:** In `net-diag.yaml`, after `dns-resolver-check` (cat /etc/resolv.conf) and `alt-dns-test` (nslookup), the `dns-evidence` collector asked users to manually paste those outputs into fields — terrible UX since the output already ran.
+
+**Solution:** Thread `from_step` through the full stack (engine schema → input type → session layer → TUI), accumulate per-step stdout in TUIApp, and pre-populate form fields when a `CollectorRequestMsg` arrives.
+
+**Files Modified:**
+
+1. **`/Volumes/Projects/gert/pkg/schema/steps.go`**
+   - Added `FromStep string \`yaml:"from_step,omitempty"\`` to `CollectorField`
+   - The engine ignores this value (annotation only); TUI acts on it
+
+2. **`/Volumes/Projects/gert/pkg/input/prompt.go`**
+   - Added `FromStep string` to `FormField` (the type passed to `PromptProvider`)
+
+3. **`/Volumes/Projects/gert/internal/executor/collector.go`**
+   - Threads `FromStep: field.FromStep` when building `input.FormField` for `PromptForm`
+
+4. **`internal/session/session.go`**
+   - Added `FromStep string` to `session.FormField` (TUI-level message type)
+
+5. **`internal/session/live.go`**
+   - Threads `FromStep: f.FromStep` in `translatePromptRequest` form case
+
+6. **`internal/tui/app.go`**
+   - Added `stepOutputs map[string]string` field to `TUIApp`
+   - Initialized in `NewTUIApp()`
+   - `StepOutputMsg` handler now accumulates: `m.stepOutputs[msg.StepID] += msg.Text`
+   - `FormRequestMsg` handler computes `initialValues` from `FromStep` lookups, passes them to `NewMultiFieldFormModelWithValues`
+
+7. **`internal/interaction/multiform.go`**
+   - Added `NewMultiFieldFormModelWithValues(msg, initialValues map[string]string)` constructor
+   - Refactored `NewMultiFieldFormModel` to delegate to it
+   - Added `FieldValue(name string) string` accessor (used by tests)
+
+8. **`internal/tui/testing.go`**
+   - Added `GetStepOutputStr(stepID string) string` test helper
+   - Added `GetActiveFormFieldValue(fieldName string) string` test helper (inspects active `MultiFieldFormModel`)
+
+9. **`cmd/gert-tui/runbooks/net-diag.yaml`**
+   - Added `from_step: "dns-resolver-check"` to `dns_config` field
+   - Added `from_step: "alt-dns-test"` to `alt_dns_result` field
+   - Added `from_step` to `routing-evidence` fields (traceroute-check, default-gateway)
+   - Added `from_step: "proxy-check"` to `tls-evidence` proxy_config field
+
+10. **`internal/tui/integration_test.go`**
+    - Added `TestTUI_CollectorAutoPopulatesFromStepOutput`:
+      - Scripts: StepStarted → StepOutput("hello world") → StepCompleted → FormRequest with `FromStep: "cli-step-1"`
+      - Asserts: `GetStepOutputStr("cli-step-1") == "hello world"` and `GetActiveFormFieldValue("captured") == "hello world"` and `notes == ""`
+
+**UX Result:** Collector form fields now show the CLI output pre-filled; user can review and edit before submitting. "Confirm/edit" UX instead of manual copy-paste.
+
+**Test Results:**
+```
+ok  github.com/ormasoftchile/gert-tui/cmd/gert-tui      4.313s
+ok  github.com/ormasoftchile/gert-tui/internal/e2e      21.456s
+ok  github.com/ormasoftchile/gert-tui/internal/interaction 4.310s
+ok  github.com/ormasoftchile/gert-tui/internal/session  5.697s
+ok  github.com/ormasoftchile/gert-tui/internal/tui      4.790s
+```
+All 5 packages pass with race detector.
+
+**Architectural Decisions:**
+- `from_step` is a pass-through annotation in the gert engine (CollectorField → FormField); engine never acts on it
+- Stdout accumulation happens in `app.go` via `stepOutputs map[string]string` keyed by step ID
+- Multi-line output is concatenated (+=) preserving order; this works because `StepOutputMsg` events are sequential
+- `NewMultiFieldFormModel` kept as convenience wrapper to avoid breaking callers
+- `SingleFieldModel` not updated since single-field forms are uncommon in the auto-populate pattern; if needed in future, `NewSingleFieldModelWithValue` can be added

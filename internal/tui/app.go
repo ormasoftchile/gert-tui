@@ -29,6 +29,10 @@ steps []StepView
 // Output
 output []string
 
+// stepOutputs stores the accumulated stdout per step ID.
+// Used to pre-populate collector form fields that reference a prior CLI step.
+stepOutputs map[string]string
+
 // Active interaction (nil when idle)
 activeInteraction tea.Model
 
@@ -62,6 +66,7 @@ sess:              sess,
 runbookName:       runbookName,
 steps:             []StepView{},
 output:            []string{},
+stepOutputs:       make(map[string]string),
 activeInteraction: nil,
 status:            "running",
 width:             80,
@@ -123,6 +128,7 @@ return m, tea.Batch(waitForSessionMsg(m.sess.Msgs()), spinTick())
 
 case session.StepOutputMsg:
 m.output = append(m.output, msg.Text)
+m.stepOutputs[msg.StepID] += msg.Text
 return m, waitForSessionMsg(m.sess.Msgs())
 
 case session.StepCompletedMsg:
@@ -162,10 +168,19 @@ return m, waitForSessionMsg(m.sess.Msgs())
 		return m, waitForSessionMsg(m.sess.Msgs())
 
 case session.FormRequestMsg:
+// Build initial values from any FromStep annotations.
+initialValues := make(map[string]string)
+for _, field := range msg.Fields {
+if field.FromStep != "" {
+if out, ok := m.stepOutputs[field.FromStep]; ok {
+initialValues[field.Name] = out
+}
+}
+}
 if len(msg.Fields) == 1 {
 m.activeInteraction = interaction.NewSingleFieldModel(msg)
 } else {
-m.activeInteraction = interaction.NewMultiFieldFormModel(msg)
+m.activeInteraction = interaction.NewMultiFieldFormModelWithValues(msg, initialValues)
 }
 return m, waitForSessionMsg(m.sess.Msgs())
 

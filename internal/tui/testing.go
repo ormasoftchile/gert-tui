@@ -93,6 +93,23 @@ func (m *TUIApp) GetSteps() []StepView {
 return m.steps
 }
 
+// GetStepOutputStr returns the accumulated stdout captured for a CLI step.
+func (m *TUIApp) GetStepOutputStr(stepID string) string {
+return m.stepOutputs[stepID]
+}
+
+// GetActiveFormFieldValue returns the current value of a named field in the
+// active MultiFieldFormModel. Returns "" if no form is active or field not found.
+func (m *TUIApp) GetActiveFormFieldValue(fieldName string) string {
+if m.activeInteraction == nil {
+return ""
+}
+if fm, ok := m.activeInteraction.(interaction.MultiFieldFormModel); ok {
+return fm.FieldValue(fieldName)
+}
+return ""
+}
+
 // IsRunCompleted returns true when the run has completed successfully.
 func (a *TUIApp) IsRunCompleted() bool { return a.status == "completed" }
 

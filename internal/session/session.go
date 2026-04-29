@@ -90,6 +90,9 @@ type FormField struct {
 	Label    string
 	Required bool
 	Hint     string
+	// FromStep, when set, instructs the TUI to pre-populate this field with
+	// the captured stdout of the named preceding CLI step.
+	FromStep string
 }
 
 // FormRequestMsg asks the user to fill out a multi-field form.

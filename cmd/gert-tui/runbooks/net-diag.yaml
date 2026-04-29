@@ -72,12 +72,14 @@ flow:
                     required: true
                     multiline: true
                     hint: "Paste nameserver entries"
+                    from_step: "dns-resolver-check"
 
                   - name: alt_dns_result
                     type: text
                     label: "Result from alternate DNS test (1.1.1.1)"
                     required: true
                     multiline: true
+                    from_step: "alt-dns-test"
 
         - condition: "all_passed == 'routing_fail'"
           label: "Routing Diagnostics"
@@ -104,11 +106,13 @@ flow:
                     label: "Traceroute output (first 10 hops)"
                     required: true
                     multiline: true
+                    from_step: "traceroute-check"
 
                   - name: gateway_config
                     type: text
                     label: "Default gateway configuration"
                     required: true
+                    from_step: "default-gateway"
 
         - condition: "all_passed == 'tls_fail'"
           label: "TLS/Proxy Diagnostics"
@@ -136,6 +140,7 @@ flow:
                     required: false
                     multiline: true
                     hint: "HTTP_PROXY, HTTPS_PROXY, NO_PROXY if set"
+                    from_step: "proxy-check"
 
         - condition: "all_passed == 'all_pass'"
           label: "Network Health Certification"

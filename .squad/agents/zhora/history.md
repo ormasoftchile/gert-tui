@@ -80,3 +80,43 @@ fix: regression tests for label/value bug + SingleFieldModel Name key fix
 
 Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 ```
+
+---
+
+## Zhora Review — 2026-05-01 (Roy's auto-populate feature)
+
+### Tests Examined:
+- `internal/tui/integration_test.go` → `TestTUI_CollectorAutoPopulatesFromStepOutput` (new)
+- `internal/tui/app_test.go` → existing suite (13 tests, all passing)
+- `internal/tui/testing.go` → `GetActiveFormFieldValue`, `GetStepOutputStr` accessors
+- `internal/interaction/multiform.go` → `NewMultiFieldFormModelWithValues`, `FieldValue`
+- `internal/tui/app.go` → `FormRequestMsg` handler (lines 170–185)
+
+### Criteria Check:
+- [x] Test exists and is real (no ForceRespond bypass) — `TestTUI_CollectorAutoPopulatesFromStepOutput` drives the full `Update()` path; zero `ForceRespond()` calls in `integration_test.go`
+- [x] All tests pass (3 runs, race) — All 5 packages green, 3/3 runs clean
+- [x] net-diag.yaml has `from_step` annotations — dns-evidence, routing-evidence, tls-evidence all annotated
+- [x] No regression — all pre-existing tests pass
+- [x] Binary builds — `go build` exits 0
+
+### Findings:
+- Auto-populate path correctly wired: `StepOutputMsg → stepOutputs[id]` → `FormRequestMsg → NewMultiFieldFormModelWithValues` → `FieldValue`
+- `final-certification` collector has no `from_step` — correct, no preceding CLI step to reference
+- Test properly distinguishes pre-filled (`captured`) vs empty (`notes`) fields
+
+### VERDICT: ✅ APPROVED
+
+**Commit message:**
+```
+feat: auto-populate collector form fields from preceding CLI step output
+
+- YAML parser: FromStep field on FormField struct
+- Engine: threads FromStep through Field into FormRequestMsg
+- TUIApp: accumulates StepOutputMsg per StepID in stepOutputs map
+- FormRequestMsg handler: builds initialValues from FromStep annotations
+- NewMultiFieldFormModelWithValues: pre-fills fields from initialValues
+- net-diag.yaml: from_step annotations on dns-evidence, routing-evidence, tls-evidence
+- TestTUI_CollectorAutoPopulatesFromStepOutput: real Update()-driven test, no ForceRespond
+
+Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+```
