@@ -26,11 +26,14 @@ func NewMultiFieldFormModel(msg session.FormRequestMsg) MultiFieldFormModel {
 
 // NewMultiFieldFormModelWithValues creates a new MultiFieldFormModel with pre-filled initial values.
 // initialValues maps field name → pre-filled string. Fields not present in initialValues start empty.
+// Boolean fields default to "true" (Yes) when not present in initialValues.
 func NewMultiFieldFormModelWithValues(msg session.FormRequestMsg, initialValues map[string]string) MultiFieldFormModel {
 	values := make(map[string]string)
 	for _, field := range msg.Fields {
 		if v, ok := initialValues[field.Name]; ok {
 			values[field.Name] = v
+		} else if field.Type == "boolean" {
+			values[field.Name] = "true"
 		} else {
 			values[field.Name] = ""
 		}
@@ -50,7 +53,11 @@ func NewMultiFieldFormModelWithValues(msg session.FormRequestMsg, initialValues 
 func NewMultiFormModel(stepID, prompt string, fields []session.FormField) MultiFormModel {
 	values := make(map[string]string)
 	for _, field := range fields {
-		values[field.Name] = ""
+		if field.Type == "boolean" {
+			values[field.Name] = "true"
+		} else {
+			values[field.Name] = ""
+		}
 	}
 	return MultiFormModel{
 		stepID:    stepID,
@@ -76,8 +83,56 @@ func (m MultiFieldFormModel) Init() tea.Cmd {
 func (m MultiFieldFormModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
-		activeFieldName := m.fields[m.activeIdx].Name
-		
+		activeField := m.fields[m.activeIdx]
+		activeFieldName := activeField.Name
+
+		if activeField.Type == "boolean" {
+			switch msg.String() {
+			case "left", "up":
+				m.values[activeFieldName] = "true"
+				m.err = ""
+			case "right", "down":
+				m.values[activeFieldName] = "false"
+				m.err = ""
+			case " ":
+				// Space toggles
+				if m.values[activeFieldName] == "true" {
+					m.values[activeFieldName] = "false"
+				} else {
+					m.values[activeFieldName] = "true"
+				}
+				m.err = ""
+			case "tab":
+				m.activeIdx = (m.activeIdx + 1) % len(m.fields)
+			case "shift+tab":
+				m.activeIdx--
+				if m.activeIdx < 0 {
+					m.activeIdx = len(m.fields) - 1
+				}
+			case "enter":
+				for _, field := range m.fields {
+					if field.Required && m.values[field.Name] == "" {
+						m.err = field.Label + " is required"
+						return m, nil
+					}
+				}
+				values := make(map[string]any)
+				for k, v := range m.values {
+					values[k] = v
+				}
+				return m, func() tea.Msg {
+					return DoneMsg{
+						Response: session.InteractionResponse{
+							Kind:   "form",
+							StepID: m.stepID,
+							Values: values,
+						},
+					}
+				}
+			}
+			return m, nil
+		}
+
 		switch msg.String() {
 		case "backspace":
 			if len(m.values[activeFieldName]) > 0 {
@@ -131,38 +186,61 @@ func (m MultiFieldFormModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m MultiFieldFormModel) View() string {
 	var s string
 	s += m.prompt + "\n\n"
-	
+
+	hintStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("#585b70")).Italic(true)
+
 	for i, field := range m.fields {
 		s += field.Label
 		if field.Required {
 			s += " *"
 		}
 		s += ":\n"
-		
-		// Render field value with border
-		fieldValue := m.values[field.Name]
-		if i == m.activeIdx {
-			// Active field: blue border, show cursor
-			s += activeFieldStyle.Render(fieldValue+"│") + "\n"
+
+		if field.Type == "boolean" {
+			s += renderBoolToggle(m.values[field.Name], i == m.activeIdx) + "\n"
 		} else {
-			// Inactive field: grey border, no cursor
-			s += inactiveFieldStyle.Render(fieldValue) + "\n"
+			fieldValue := m.values[field.Name]
+			if i == m.activeIdx {
+				s += activeFieldStyle.Render(fieldValue+"│") + "\n"
+			} else {
+				s += inactiveFieldStyle.Render(fieldValue) + "\n"
+			}
 		}
-		
-		// Show hint if present
+
 		if field.Hint != "" {
-			hintStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("#585b70")).Italic(true)
 			s += hintStyle.Render("  "+field.Hint) + "\n"
 		}
-		
+
 		s += "\n"
 	}
-	
+
 	if m.err != "" {
 		s += errorStyle.Render(m.err) + "\n"
 	}
-	
-	s += lipgloss.NewStyle().Foreground(lipgloss.Color("#585b70")).Render("Tab/↑↓: navigate • Enter: submit")
-	
+
+	s += lipgloss.NewStyle().Foreground(lipgloss.Color("#585b70")).Render("Tab: navigate fields • ↑↓/←→: toggle boolean • Space: toggle • Enter: submit")
+
 	return s
+}
+
+// renderBoolToggle renders a boolean field as an inline Yes/No selector.
+// The selected option is highlighted; when active the border is blue, else grey.
+func renderBoolToggle(value string, active bool) string {
+	selectedStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#a6e3a1"))
+	unselectedStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("#585b70"))
+
+	var yes, no string
+	if value == "true" {
+		yes = selectedStyle.Render("● Yes")
+		no = unselectedStyle.Render("○ No")
+	} else {
+		yes = unselectedStyle.Render("○ Yes")
+		no = selectedStyle.Render("● No")
+	}
+
+	content := yes + "   " + no
+	if active {
+		return activeFieldStyle.Render(content)
+	}
+	return inactiveFieldStyle.Render(content)
 }

@@ -819,3 +819,42 @@ All 5 packages pass with race detector.
 - Multi-line output is concatenated (+=) preserving order; this works because `StepOutputMsg` events are sequential
 - `NewMultiFieldFormModel` kept as convenience wrapper to avoid breaking callers
 - `SingleFieldModel` not updated since single-field forms are uncommon in the auto-populate pattern; if needed in future, `NewSingleFieldModelWithValue` can be added
+
+## 2026-04-30: Boolean Field Toggle + Optional Cert Notes
+
+**Date:** 2026-04-30 (session)
+**Task:** Fix boolean field type rendering + make certification_notes optional
+
+### Changes Made
+
+**Fix 1: Boolean field renders as Yes/No toggle**
+
+- Added `Type string` field to `session.FormField` (was missing, gert engine had it)
+- Updated `live.go` to map `f.Type` from `input.FormField` when building `session.FormField`
+- Updated `multiform.go`:
+  - `NewMultiFieldFormModelWithValues`: boolean fields default to `"true"` (Yes)
+  - `NewMultiFormModel`: same default for boolean fields
+  - `Update`: boolean fields use Up/Left → `"true"`, Down/Right → `"false"`, Space → toggle; Tab/ShiftTab still navigate between fields
+  - `View`: boolean fields render as `renderBoolToggle()` showing `● Yes ○ No` or `○ Yes ● No` with active/inactive border styles
+- Updated `app.go` routing: when any field in a form is `type: "boolean"`, use `MultiFieldFormModel` (not `SingleFieldModel` which doesn't understand toggles)
+
+**Fix 2: certification_notes optional**
+
+- `cmd/gert-tui/runbooks/net-diag.yaml`: changed `certification_notes.required: true` → `required: false`
+
+**Fix 3: Tests**
+
+Added to `internal/tui/integration_test.go`:
+- `TestTUI_BooleanFieldRendersAsToggle`: full flow — default "true", Down→"false", Enter submits "false"
+- `TestTUI_BooleanFieldTogglesWithSpace`: Space toggles true→false→true
+- `TestMultiForm_BooleanFieldDefaultsTrue`: model-level boolean default assertion
+
+**Test Results:**
+- All 5 packages PASS (`go test ./... -race -count=1 -timeout 60s`)
+- Binary builds at 12MB
+
+**Key Decisions:**
+- Boolean field arrow key semantics: Up/Left = Yes (true), Down/Right = No (false); matches natural list navigation
+- Tab/ShiftTab retained for inter-field navigation; Up/Down captured within boolean field
+- `MultiFieldFormModel` always used when any field is boolean (single-field boolean form bypasses `SingleFieldModel`)
+- Values submitted as string `"true"` / `"false"` (consistent with `map[string]any` values map)

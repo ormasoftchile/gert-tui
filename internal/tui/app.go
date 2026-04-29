@@ -177,7 +177,15 @@ initialValues[field.Name] = out
 }
 }
 }
-if len(msg.Fields) == 1 {
+// Use MultiFieldFormModel when: multiple fields, OR any field is boolean.
+hasBooleanField := false
+for _, f := range msg.Fields {
+if f.Type == "boolean" {
+hasBooleanField = true
+break
+}
+}
+if len(msg.Fields) == 1 && !hasBooleanField {
 m.activeInteraction = interaction.NewSingleFieldModel(msg)
 } else {
 m.activeInteraction = interaction.NewMultiFieldFormModelWithValues(msg, initialValues)

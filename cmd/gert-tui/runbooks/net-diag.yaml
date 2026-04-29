@@ -159,7 +159,7 @@ flow:
         - name: certification_notes
           type: text
           label: "Enter certification notes for pre-deployment health check"
-          required: true
+          required: false
           multiline: true
           hint: "Summarize network readiness status"
 

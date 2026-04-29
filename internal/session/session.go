@@ -87,6 +87,7 @@ type DecisionRequestMsg struct {
 // FormField describes one field in a form request.
 type FormField struct {
 	Name     string
+	Type     string // "text" (default) or "boolean"
 	Label    string
 	Required bool
 	Hint     string

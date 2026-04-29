@@ -325,3 +325,131 @@ func TestTUI_CollectorAutoPopulatesFromStepOutput(t *testing.T) {
 		t.Errorf("want form field 'notes' to be empty (no from_step), got %q", got)
 	}
 }
+
+// TestTUI_BooleanFieldRendersAsToggle verifies that a form field with type "boolean"
+// defaults to "true" (Yes), toggles to "false" on Down arrow, and submits correctly.
+//
+// Script: FormRequest with a single boolean field "deployment_approved"
+// Steps:
+//  1. Drain until form active
+//  2. Assert initial value is "true" (Yes selected)
+//  3. Send Down arrow → value becomes "false" (No selected)
+//  4. Send Enter → DoneMsg emitted
+//  5. Assert response Values["deployment_approved"] == "false"
+func TestTUI_BooleanFieldRendersAsToggle(t *testing.T) {
+script := session.NewScript().
+AskForm("final-certification", "Network diagnostic certification", []session.FormField{
+{Name: "deployment_approved", Type: "boolean", Label: "Approve network for deployment?", Required: true},
+})
+
+fake := session.NewFakeSession(script)
+app := tui.NewTUIApp(fake, "test-boolean")
+m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+app = m.(*tui.TUIApp)
+fake.Start(context.Background())
+
+// Drain until the form interaction is active.
+app = drainUntil(t, app, fake, func(a *tui.TUIApp) bool {
+return a.HasActiveInteraction() && a.GetActiveInteractionKind() == "form"
+}, 5*time.Second)
+
+if !app.HasActiveInteraction() {
+t.Fatal("expected active form interaction")
+}
+
+// Assert the initial value defaults to "true" (Yes).
+if got := app.GetActiveFormFieldValue("deployment_approved"); got != "true" {
+t.Errorf("initial value: want %q, got %q", "true", got)
+}
+
+// Send Down arrow — boolean field: Down selects "No" (false).
+app, _ = sendKey(app, tea.KeyMsg{Type: tea.KeyDown})
+
+// Assert value is now "false" (No selected).
+if got := app.GetActiveFormFieldValue("deployment_approved"); got != "false" {
+t.Errorf("after Down arrow: want %q, got %q", "false", got)
+}
+
+// Send Enter to submit.
+_, cmd := sendKey(app, tea.KeyMsg{Type: tea.KeyEnter})
+if cmd == nil {
+t.Fatal("expected a cmd from Enter on boolean form, got nil")
+}
+
+// Execute the cmd to get the DoneMsg.
+result := cmd()
+dm, ok := result.(interaction.DoneMsg)
+if !ok {
+t.Fatalf("expected DoneMsg, got %T", result)
+}
+
+// Propagate DoneMsg so TUIApp calls sess.Respond().
+m2, _ := app.Update(dm)
+app = m2.(*tui.TUIApp)
+
+responses := fake.Responses()
+if len(responses) == 0 {
+t.Fatal("expected at least one response")
+}
+
+val, ok := responses[0].Values["deployment_approved"]
+if !ok {
+t.Fatal("deployment_approved not found in response Values")
+}
+if val != "false" {
+t.Errorf("deployment_approved: want %q, got %v", "false", val)
+}
+}
+
+// TestTUI_BooleanFieldTogglesWithSpace verifies that Space toggles a boolean field.
+func TestTUI_BooleanFieldTogglesWithSpace(t *testing.T) {
+script := session.NewScript().
+AskForm("step-1", "Confirm action", []session.FormField{
+{Name: "confirmed", Type: "boolean", Label: "Confirm?", Required: true},
+})
+
+fake := session.NewFakeSession(script)
+app := tui.NewTUIApp(fake, "test-boolean-space")
+m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+app = m.(*tui.TUIApp)
+fake.Start(context.Background())
+
+app = drainUntil(t, app, fake, func(a *tui.TUIApp) bool {
+return a.HasActiveInteraction() && a.GetActiveInteractionKind() == "form"
+}, 5*time.Second)
+
+// Initial: "true"
+if got := app.GetActiveFormFieldValue("confirmed"); got != "true" {
+t.Errorf("initial: want %q, got %q", "true", got)
+}
+
+// Space toggles to "false"
+app, _ = sendKey(app, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
+if got := app.GetActiveFormFieldValue("confirmed"); got != "false" {
+t.Errorf("after Space: want %q, got %q", "false", got)
+}
+
+// Space toggles back to "true"
+app, _ = sendKey(app, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
+if got := app.GetActiveFormFieldValue("confirmed"); got != "true" {
+t.Errorf("after second Space: want %q, got %q", "true", got)
+}
+}
+
+// TestMultiForm_BooleanFieldDefaultsTrue verifies the model-level boolean default
+// without going through TUIApp.
+func TestMultiForm_BooleanFieldDefaultsTrue(t *testing.T) {
+fields := []session.FormField{
+{Name: "approved", Type: "boolean", Label: "Approved?", Required: true},
+{Name: "notes", Type: "text", Label: "Notes", Required: false},
+}
+msg := session.FormRequestMsg{StepID: "s1", Prompt: "Fill form", Fields: fields}
+m := interaction.NewMultiFieldFormModel(msg)
+
+if got := m.FieldValue("approved"); got != "true" {
+t.Errorf("boolean field default: want %q, got %q", "true", got)
+}
+if got := m.FieldValue("notes"); got != "" {
+t.Errorf("text field default: want %q, got %q", "", got)
+}
+}

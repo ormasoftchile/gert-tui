@@ -220,6 +220,7 @@ func (s *LiveSession) translatePromptRequest(req PromptRequest) tea.Msg {
 		for i, f := range formReq.Fields {
 			fields[i] = FormField{
 				Name:     f.Name,
+				Type:     f.Type,
 				Label:    f.Label,
 				Required: f.Required,
 				Hint:     f.Hint,
