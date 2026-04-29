@@ -33,6 +33,7 @@ type TUIApp struct {
 	promptOptions  []string
 	promptSel      int
 	promptFormData map[string]interface{}
+	promptFieldIdx int // index of the currently active form field
 
 	// Channels
 	promptReqs chan PromptRequest
@@ -131,13 +132,9 @@ func (m *TUIApp) View() string {
 	if m.width < 80 || m.height < 24 {
 		return fmt.Sprintf("\nTerminal too small (%dx%d).\nResize to at least 80x24 to continue.\n", m.width, m.height)
 	}
-
-	// Render prompt modal overlay if active
 	if m.pendingPrompt != nil {
-		promptView := m.renderPromptModal()
-		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, promptView, lipgloss.WithWhitespaceChars(" "), lipgloss.WithWhitespaceForeground(ColorOverlay0))
+		return m.renderLayoutWithPrompt()
 	}
-
 	return m.render3PanelLayout()
 }
 
@@ -273,8 +270,170 @@ func (m *TUIApp) renderPromptModal() string {
 	return PromptModalStyle.Render(strings.Join(content, "\n"))
 }
 
+// promptPanelHeight returns the total outer height (including border) needed for the inline prompt panel.
+// Floor rule: content area above the prompt must never be less than 8 lines.
+func (m *TUIApp) promptPanelHeight() int {
+	if m.pendingPrompt == nil {
+		return 0
+	}
+
+	var contentLines int
+	switch m.pendingPrompt.Kind {
+	case "choice":
+		req := m.pendingPrompt.Payload.(input.ChoiceRequest)
+		contentLines = len(req.Options)
+	case "decision":
+		req := m.pendingPrompt.Payload.(input.DecisionRequest)
+		contentLines = len(req.Routes)
+	case "form":
+		contentLines = 3 // label + blank line + input box
+	default:
+		contentLines = 1
+	}
+
+	// base = 2 (border) + 1 (section title) + 1 (prompt) + 1 (blank) + contentLines + 1 (blank) + 1 (instruction)
+	base := 7 + contentLines
+
+	// Cap so that the top content area never falls below 8 lines
+	max := m.height - 8
+	if base > max {
+		base = max
+	}
+	if base < 7 {
+		base = 7
+	}
+	return base
+}
+
+// renderLayoutWithPrompt renders the 3-panel layout with the inline prompt panel at the bottom.
+// The status bar is hidden; the prompt panel takes its place (and more).
+func (m *TUIApp) renderLayoutWithPrompt() string {
+	promptH := m.promptPanelHeight()
+	contentH := m.height - promptH
+
+	stepListW := m.width * 30 / 100
+	outputW := m.width - stepListW - 1
+
+	stepList := m.renderStepList(stepListW, contentH)
+	output := m.renderOutput(outputW, contentH)
+	topRow := lipgloss.JoinHorizontal(lipgloss.Top, stepList, output)
+
+	promptPanel := m.renderPromptPanel(m.width, promptH)
+
+	return lipgloss.JoinVertical(lipgloss.Left, topRow, promptPanel)
+}
+
+// renderPromptPanel renders the inline prompt panel that replaces the status bar.
+// width and height are the desired outer dimensions (including border).
+func (m *TUIApp) renderPromptPanel(width, height int) string {
+	if m.pendingPrompt == nil {
+		return ""
+	}
+
+	subtextStyle := lipgloss.NewStyle().Foreground(ColorSubtext0)
+	labelStyle := lipgloss.NewStyle().Foreground(ColorSubtext0)
+
+	// innerHeight = lines available inside the border
+	innerHeight := height - 2
+	// maxOptions = inner lines minus fixed lines: section title + prompt + blank + blank + instruction = 5
+	maxOptions := innerHeight - 5
+	if maxOptions < 1 {
+		maxOptions = 1
+	}
+
+	var lines []string
+	lines = append(lines, PromptSectionTitleStyle.Render("─── Your input needed"))
+
+	switch m.pendingPrompt.Kind {
+	case "choice":
+		req := m.pendingPrompt.Payload.(input.ChoiceRequest)
+		lines = append(lines, PromptTitleStyle.Render(req.Prompt))
+		lines = append(lines, "")
+		opts := req.Options
+		truncated := len(opts) > maxOptions
+		shownCount := maxOptions
+		if truncated {
+			shownCount = maxOptions - 1
+		}
+		for i := 0; i < shownCount && i < len(opts); i++ {
+			if i == m.promptSel {
+				lines = append(lines, PromptOptionSelectedStyle.Render(fmt.Sprintf("▶ %s", opts[i].Label)))
+			} else {
+				lines = append(lines, PromptOptionStyle.Render(opts[i].Label))
+			}
+		}
+		if truncated {
+			lines = append(lines, subtextStyle.Render("  (↓ more below)"))
+		}
+		lines = append(lines, "")
+		lines = append(lines, subtextStyle.Render("↑↓ navigate · Enter to select"))
+
+	case "decision":
+		req := m.pendingPrompt.Payload.(input.DecisionRequest)
+		lines = append(lines, PromptTitleStyle.Render(req.Prompt))
+		lines = append(lines, "")
+		routes := req.Routes
+		truncated := len(routes) > maxOptions
+		shownCount := maxOptions
+		if truncated {
+			shownCount = maxOptions - 1
+		}
+		for i := 0; i < shownCount && i < len(routes); i++ {
+			if i == m.promptSel {
+				lines = append(lines, PromptOptionSelectedStyle.Render(fmt.Sprintf("▶ %s", routes[i].Label)))
+			} else {
+				lines = append(lines, PromptOptionStyle.Render(routes[i].Label))
+			}
+		}
+		if truncated {
+			lines = append(lines, subtextStyle.Render("  (↓ more below)"))
+		}
+		lines = append(lines, "")
+		lines = append(lines, subtextStyle.Render("↑↓ navigate · Enter to select"))
+
+	case "form":
+		req := m.pendingPrompt.Payload.(input.FormRequest)
+		lines = append(lines, PromptTitleStyle.Render(req.Prompt))
+		lines = append(lines, "")
+		if len(req.Fields) > 0 && m.promptFieldIdx < len(req.Fields) {
+			field := req.Fields[m.promptFieldIdx]
+			label := field.Label
+			if field.Required {
+				label += " *"
+			}
+			if len(req.Fields) > 1 {
+				label += fmt.Sprintf(" (%d of %d)", m.promptFieldIdx+1, len(req.Fields))
+			}
+			lines = append(lines, labelStyle.Render(label))
+			inputText := m.promptInput + "█"
+			// Input box width: width-8 = panel border(2) + padding(4) + box border(2)
+			lines = append(lines, PromptInputBoxStyle.Width(width-8).Render(inputText))
+			if field.Hint != "" {
+				lines = append(lines, PromptHintStyle.Render(field.Hint))
+			}
+		}
+		lines = append(lines, "")
+		if m.promptFieldIdx < len(m.pendingPrompt.Payload.(input.FormRequest).Fields)-1 {
+			lines = append(lines, subtextStyle.Render("Type your answer · Enter or Tab for next field"))
+		} else {
+			lines = append(lines, subtextStyle.Render("Type your answer · Enter to submit"))
+		}
+	}
+
+	content := strings.Join(lines, "\n")
+	// Width(width-2): lipgloss Width is content+padding (excludes border); border adds 2 -> outer = width
+	// Height(height-2): same logic for height
+	return PromptPanelStyle.Width(width - 2).Height(height - 2).Render(content)
+}
+
+
 // handleEvent processes an engine event.
 func (m *TUIApp) handleEvent(evt engine.Event) (tea.Model, tea.Cmd) {
+	// Empty Kind means the events channel was closed (engine finished).
+	if evt.Kind == "" {
+		return m, nil
+	}
+
 	switch evt.Kind {
 	case "run/started":
 		m.status = "running"
@@ -315,7 +474,8 @@ func (m *TUIApp) handleEvent(evt engine.Event) (tea.Model, tea.Cmd) {
 			m.err = errMsg
 		}
 		m.done = true
-		return m, tea.Quit
+		// Keep TUI alive so the failure state is visible; user presses q to exit.
+		return m, waitForEvent(m.events)
 
 	case "run/cancelled":
 		m.status = "cancelled"
@@ -331,6 +491,8 @@ func (m *TUIApp) handlePromptRequest(req PromptRequest) (tea.Model, tea.Cmd) {
 	m.pendingPrompt = &req
 	m.promptSel = 0
 	m.promptInput = ""
+	m.promptFieldIdx = 0
+	m.promptFormData = map[string]interface{}{}
 
 	// Pre-populate options for choice/decision prompts
 	switch req.Kind {
@@ -370,10 +532,34 @@ func (m *TUIApp) handlePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.promptSel++
 			}
 		}
+	case "backspace":
+		if m.pendingPrompt.Kind == "form" && len(m.promptInput) > 0 {
+			runes := []rune(m.promptInput)
+			m.promptInput = string(runes[:len(runes)-1])
+		}
+	case "tab":
+		if m.pendingPrompt.Kind == "form" {
+			req := m.pendingPrompt.Payload.(input.FormRequest)
+			if m.promptFieldIdx < len(req.Fields)-1 {
+				m.promptFormData[req.Fields[m.promptFieldIdx].Name] = m.promptInput
+				m.promptFieldIdx++
+				m.promptInput = ""
+			}
+		}
 	case "enter":
+		if m.pendingPrompt.Kind == "form" {
+			req := m.pendingPrompt.Payload.(input.FormRequest)
+			if m.promptFieldIdx < len(req.Fields)-1 {
+				// Advance to next field
+				m.promptFormData[req.Fields[m.promptFieldIdx].Name] = m.promptInput
+				m.promptFieldIdx++
+				m.promptInput = ""
+				return m, nil
+			}
+		}
 		return m.submitPrompt()
 	default:
-		if m.pendingPrompt.Kind == "form" {
+		if m.pendingPrompt.Kind == "form" && msg.Type == tea.KeyRunes {
 			m.promptInput += msg.String()
 		}
 	}
@@ -400,8 +586,13 @@ func (m *TUIApp) submitPrompt() (tea.Model, tea.Cmd) {
 	case "form":
 		req := m.pendingPrompt.Payload.(input.FormRequest)
 		values := make(map[string]any)
-		if len(req.Fields) > 0 {
-			values[req.Fields[0].Name] = m.promptInput
+		// Collect all previously saved fields
+		for k, v := range m.promptFormData {
+			values[k] = v
+		}
+		// Add the current (last) field
+		if m.promptFieldIdx < len(req.Fields) {
+			values[req.Fields[m.promptFieldIdx].Name] = m.promptInput
 		}
 		resp := &input.FormResponse{
 			Values: values,
