@@ -1,0 +1,24 @@
+ Runbook: test.yaml     │                                                       
+                        │                                                       
+ · 1. step-1            │                                                       
+ · 2. step-2            │                                                       
+ · 3. step-3            │                                                       
+                        │                                                       
+                        │                                                       
+                        │                                                       
+                        │                                                       
+                        │                                                       
+                        │                                                       
+                        │                                                       
+                        │                                                       
+                        │                                                       
+                        │                                                       
+                        │                                                       
+                        │                                                       
+                        │                                                       
+                        │                                                       
+                        │                                                       
+                        │                                                       
+                        │                                                       
+   RUNNING  │  Step 0 of 3  │  Status: running                                  
+   q: quit  │  ↑↓: scroll   │  ?: help                                          

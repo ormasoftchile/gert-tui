@@ -14,6 +14,14 @@ func WrapEvent(evt engine.Event) eventMsg {
 	return eventMsg(evt)
 }
 
+// WrapPrompt wraps a PromptRequest for use in Update() calls during testing.
+func WrapPrompt(req PromptRequest) promptMsg {
+	return promptMsg(req)
+}
+
+// PromptMsg is an alias for promptMsg to make it accessible in tests
+type PromptMsg = promptMsg
+
 // Test helpers for TUIApp
 func (m *TUIApp) Width() int                       { return m.width }
 func (m *TUIApp) Height() int                      { return m.height }
