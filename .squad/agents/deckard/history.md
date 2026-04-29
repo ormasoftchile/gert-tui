@@ -29,3 +29,17 @@ Key decisions (bootstrapped 2026-04-28):
   - Full v0 scope table written (§10)
   - Placeholder left for Rachael's UX section (§11)
   - Open questions documented in Appendix A (branch variable scoping, kit versioning, failure semantics)
+
+## Engine Interface Contract (2026-04-28)
+- Added §3.5 Engine Interface Contract to specs/gert-tui-v0.md
+- Documents TUIPromptProvider binding to input.PromptProvider
+- Documents RunHandle driving loop and event channel
+- Documents EngineConfig wiring for gert-tui
+- Documents evidence model alignment with SubmitEvidence/EvidenceHook
+
+## Schema Revision (2026-04-28)
+- Revised §4: gert-tui uses gert v2 runbook format natively
+- gert v2 already has: choice, decision, collector, branch, include step types
+- No custom YAML parser or compiler needed
+- Updated §3.5 to remove incorrect "TUI compiler" note
+- gert modification: NONE required

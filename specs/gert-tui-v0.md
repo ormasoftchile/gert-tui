@@ -221,217 +221,590 @@ gert-tui/
 
 ---
 
+## §3.5 Engine Interface Contract
+
+### Contract Statement
+
+gert-tui **adheres to the gert v2 engine interface contracts** defined in `github.com/ormasoftchile/gert/pkg/`. gert-tui is a **consumer** of the gert v2 engine, not a fork. All interactive behavior is implemented via the standard gert v2 interfaces.
+
+### TUIPromptProvider — The Critical Binding
+
+The TUI modal prompt system implements `input.PromptProvider` from `github.com/ormasoftchile/gert/pkg/input/prompt.go`:
+
+```go
+type PromptProvider interface {
+    PromptChoice(ctx context.Context, req ChoiceRequest) (*ChoiceResponse, error)
+    PromptDecision(ctx context.Context, req DecisionRequest) (*DecisionResponse, error)
+    PromptForm(ctx context.Context, req FormRequest) (*FormResponse, error)
+}
+```
+
+#### Method Mappings to TUI Behavior
+
+| Method | TUI Behavior |
+|--------|-------------|
+| `PromptChoice` | Renders choice list modal. User navigates with arrow keys. Single selection (default) or multi-selection (when `Multiple: true`). Enforces `Min`/`Max` bounds before allowing confirmation. Returns `ChoiceResponse{Selected: []string{...}}`. |
+| `PromptDecision` | Renders route selection modal. User navigates routes with arrow keys, selects one. Drives branching logic in the execution plan. Returns `DecisionResponse{Label: "..."}`. |
+| `PromptForm` | Renders multi-field form modal. User tabs between fields. Enforces `Required` constraints before allowing Enter to submit. Each `FormField.Type` maps to a TUI input widget (`"text"` → text input, `"choice"` → dropdown, etc.). Returns `FormResponse{Values: map[string]any{...}}`. |
+
+**Blocking Semantics:** All three methods **BLOCK** the engine goroutine until the user confirms the modal. The TUI renders the modal via Bubble Tea and waits on a Go channel (`tea.Cmd`). When the user presses Enter, the channel unblocks and the method returns the response to the engine.
+
+**Evidence Text Fields:** Free-text evidence capture is implemented as a `FormField` with `Type: "text"`, not a separate concept. The TUI renders it as a text area modal.
+
+### RunHandle Driving Loop
+
+gert-tui drives execution via `engine.RunHandle` (from `github.com/ormasoftchile/gert/pkg/engine/run.go`):
+
+```go
+type RunHandle interface {
+    Next(ctx context.Context) (*StepResult, error)
+    Approve(ctx context.Context, decision ApprovalDecision) error
+    SubmitEvidence(ctx context.Context, stepID string, ev map[string]*EvidenceValue) error
+    Cancel(ctx context.Context, reason string) error
+    State() RunState
+    Events() <-chan Event
+}
+```
+
+#### Execution Pattern
+
+1. **Goroutine-driven execution:** gert-tui calls `RunHandle.Next()` in a background goroutine. Each call returns the next `*StepResult` or blocks until the step completes.
+
+2. **Event channel for TUI updates:** `Events() <-chan Event` provides a channel of engine events. The TUI subscribes to this channel and updates the step list UI accordingly.
+
+3. **Event kinds the TUI consumes:**
+   - `step/started` → Update step status to "running"
+   - `step/completed` → Update step status to "done", show output/duration
+   - `step/failed` → Update step status to "failed", show error
+   - `run/completed` → Mark entire runbook as complete
+   - `run/failed` → Mark entire runbook as failed
+
+4. **Evidence submission:** After `PromptForm` returns, the TUI calls `RunHandle.SubmitEvidence(stepID, evidence)` to persist the form values as evidence records.
+
+5. **Client identifier:** `RunOptions.Client` is set to `"tui"` for all gert-tui runs (vs. `"cli"`, `"server"`, `"mobile-ios"`, `"mobile-android"`).
+
+### EngineConfig Wiring for gert-tui
+
+gert-tui constructs an `engine.EngineConfig` when starting a run:
+
+#### Required Fields (gert-tui MUST supply)
+
+- **`Executors`**: `ExecutorRegistry` with all built-in executors (`shell`, `http`, `assert`, etc.)
+- **`Dispatcher`**: `eventbus.EventDispatcher` for event routing
+- **`TraceWriter`**: `trace.TraceWriter` for OpenTelemetry traces
+- **`Platform`**: `platform.Platform` for OS detection
+
+#### gert-tui Supplies (v0 scope)
+
+- **`PromptProvider`**: `TUIPromptProvider` (implements `input.PromptProvider`)
+- **`EvidenceHook`**: `TUIEvidenceHook` (captures form responses as evidence records)
+- **`OnEvent`**: Bridge function that forwards engine events to the TUI's Bubble Tea update loop
+
+#### gert-tui Does NOT Supply (v0)
+
+- **`ExtensionHost`**: Extension system not implemented in v0
+- **`ApprovalGate`**: Approval flows not implemented in v0
+- **`GovernanceEvaluator`**: Policy evaluation not implemented in v0
+
+#### Pseudocode Construction
+
+```go
+func (tui *GertTUI) buildEngineConfig() engine.EngineConfig {
+    return engine.EngineConfig{
+        Executors:      executor.NewBuiltinRegistry(),
+        Dispatcher:     eventbus.NewDispatcher(),
+        TraceWriter:    trace.NewFileWriter(tui.runDir),
+        Platform:       platform.Detect(),
+        PromptProvider: tui.promptProvider,  // TUIPromptProvider
+        EvidenceHook:   tui.evidenceHook,    // TUIEvidenceHook
+        OnEvent:        tui.forwardEventToUI, // func(Event) { tui.eventCh <- evt }
+    }
+}
+```
+
+### Runbook Format
+
+gert-tui uses the **gert v2 runbook format natively**. No translation layer exists. The TUI loads runbooks directly via `pkg/parser` from gert v2. All step types are defined in `github.com/ormasoftchile/gert/pkg/schema`. The `PromptProvider` interface is the ONLY new implementation — it handles `choice`, `decision`, and `collector` steps with the TUI modal UX.
+
+### Evidence Model Alignment
+
+gert-tui aligns evidence capture with the gert v2 evidence model:
+
+#### Submission Mechanism
+
+`RunHandle.SubmitEvidence(stepID string, ev map[string]*EvidenceValue)` is the mechanism for recording evidence after a step completes.
+
+```go
+type EvidenceValue struct {
+    Type  string
+    Value any
+}
+```
+
+#### TUI Mappings
+
+- **Choice selections** → `EvidenceValue{Type: "choice", Value: []string{"option1", "option2"}}`
+- **Free-text evidence** → `EvidenceValue{Type: "text", Value: "User entered this text"}`
+- **Form responses** → `map[string]*EvidenceValue` where each key is the `FormField.Name`
+
+#### Evidence Hook
+
+`EvidenceHook.Collect()` runs **post-step** and persists evidence records to the run directory:
+
+```go
+type EvidenceHook interface {
+    Collect(ctx context.Context, step ResolvedStep, result *StepResult, runDir string) ([]evidence.EvidenceRecord, error)
+}
+```
+
+The TUI's `TUIEvidenceHook` captures:
+- Screenshot evidence (if terminal supports ANSI screenshot capture)
+- Form field values as structured evidence
+- Step execution metadata (duration, timestamp, etc.)
+
+---
+
 ## §4 Runbook Format
 
-### YAML Schema
+### §4.1 Native Format
 
-Runbook files conform to the gert v2 runbook schema with gert-tui extensions for `prompt`, `branch`, and `include`.
+**gert-tui uses gert v2 runbooks unchanged.** No custom YAML parser. No compiler step.
 
-#### Top-Level Structure
+- Runbooks authored for gert-tui are **fully portable** to the regular gert CLI.
+- All step types are defined in `github.com/ormasoftchile/gert/pkg/schema`.
+- Reference: `github.com/ormasoftchile/gert/pkg/schema/steps.go` and `step.go`
+
+### §4.2 Interactive Step Types (Relevant to TUI)
+
+gert v2 provides five step types that drive interactive TUI behavior:
+
+#### `choice` — User Selects from Options
+
+User selects one or more options. Selection is stored in a variable for use in later steps.
 
 ```yaml
+- id: verify-ssl
+  type: choice
+  prompt: "What did you see when you opened the site?"
+  options:
+    - label: "Padlock is green and 'Secure' is shown"
+      value: ssl_ok
+    - label: "Browser shows 'Not Secure' or certificate warning"
+      value: ssl_fail
+    - label: "Site didn't load at all"
+      value: unreachable
+  variable: ssl_result      # Stores the selected value ("ssl_ok", "ssl_fail", or "unreachable")
+  multiple: false           # Single selection (default: false)
+  required: true            # Must select at least one (default: true)
+```
+
+**Key fields:**
+- `prompt` (string): Question presented to the user
+- `options[]` (array): List of choice options
+  - `label` (string): Human-readable text shown in TUI
+  - `value` (string): Machine identifier stored in the variable
+- `variable` (string): Name of the variable to store the selection
+- `multiple` (bool): Allow multi-select (default: false)
+- `min_selections` (int): Minimum selections required (only when `multiple: true`)
+- `max_selections` (int): Maximum selections allowed (only when `multiple: true`)
+
+#### `decision` — User Selects a Route
+
+User selects one route from a list. Each route can jump to a step, load a sub-runbook, or continue inline.
+
+```yaml
+- id: triage-ssl
+  type: decision
+  prompt: "Select the next action based on what you observed"
+  routes:
+    - label: "SSL certificate is valid — continue normal checks"
+      goto: check-performance        # Jump to step ID
+      hint: "No certificate issues detected"
+    - label: "SSL certificate is invalid — run SSL diagnostic"
+      runbook: runbooks/ssl-check.yaml   # Load sub-runbook
+      hint: "Certificate expired, untrusted, or domain mismatch"
+    - label: "Site is completely unreachable"
+      runbook: runbooks/network-diag.yaml
+      hint: "DNS or network connectivity issue"
+  variable: triage_decision       # Optional: stores selected route's label
+```
+
+**Key fields:**
+- `prompt` (string): Question presented to the user
+- `routes[]` (array): List of route options
+  - `label` (string): Human-readable text shown in TUI
+  - `goto` (string): Step ID to jump to after selection
+  - `runbook` (string): Path to sub-runbook to load and execute
+  - `hint` (string): Optional help text shown below the label
+- `variable` (string): Optional variable to store the selected route's label
+
+**Note:** Each route must have either `goto` OR `runbook` (mutually exclusive).
+
+#### `collector` — Multi-Field Form
+
+Presents a multi-field form. User fills in fields and submits. All fields are stored as variables.
+
+```yaml
+- id: collect-ssl-details
+  type: collector
+  prompt: "Provide details about the SSL error you saw"
+  fields:
+    - name: error_message
+      type: text
+      label: "Error message shown by the browser"
+      required: true
+      hint: "Copy the exact text from the browser warning"
+      multiline: true         # Text area instead of single-line input
+
+    - name: certificate_issuer
+      type: text
+      label: "Certificate issuer (if shown)"
+      required: false
+
+    - name: browser_used
+      type: select
+      label: "Which browser are you using?"
+      required: true
+      options:
+        - label: "Chrome"
+          value: chrome
+        - label: "Firefox"
+          value: firefox
+        - label: "Safari"
+          value: safari
+        - label: "Edge"
+          value: edge
+      multiple: false
+
+    - name: accessed_via_vpn
+      type: boolean
+      label: "Are you connected via VPN?"
+      required: true
+      default: false
+
+    - name: observed_at
+      type: timestamp
+      label: "When did you first observe this?"
+      required: false
+```
+
+**Key fields:**
+- `prompt` (string): Instructions shown above the form
+- `fields[]` (array): List of form fields
+  - `name` (string): Variable name to store the value
+  - `type` (string): Field type (`text`, `select`, `boolean`, `number`, `timestamp`)
+  - `label` (string): Human-readable field label
+  - `required` (bool): Must be filled before submit
+  - `hint` (string): Optional help text below the field
+  - `default` (any): Default value
+  - `multiline` (bool): For `text` type — use text area (default: false)
+  - `options[]` (array): For `select` type — list of choices
+  - `multiple` (bool): For `select` type — allow multi-select
+
+#### `branch` — Conditional Flow
+
+Evaluates conditions and executes the first matching branch's steps.
+
+```yaml
+- id: ssl-branch
+  type: branch
+  branches:
+    - condition: ssl_result == "ssl_fail"
+      label: "SSL failure detected"
+      steps:
+        - id: ssl-check
+          type: include
+          include:
+            runbook: runbooks/ssl-check.yaml
+
+    - condition: ssl_result == "unreachable"
+      label: "Site unreachable"
+      steps:
+        - id: network-check
+          type: include
+          include:
+            runbook: runbooks/network-diag.yaml
+
+    - else: true
+      label: "SSL is valid — continue"
+      steps:
+        - id: check-performance
+          type: cli
+          command: curl -o /dev/null -s -w "%{time_total}\n" https://{{ target }}
+```
+
+**Key fields:**
+- `branches[]` (array): List of conditional branches (evaluated in order)
+  - `condition` (string): Expression evaluated using expr-lang (e.g., `variable == "value"`)
+  - `else` (bool): Catch-all branch (default: false; use `else: true` for the final branch)
+  - `label` (string): Human-readable description of the branch
+  - `steps[]` (array): Steps to execute if condition is true
+
+**Expression language:** Conditions use the gert v2 expression evaluator. Variables set by prior `choice`, `decision`, or `collector` steps are available.
+
+#### `include` — Splice Sub-Runbook Inline
+
+Loads a sub-runbook from the embedded filesystem and executes its steps inline at this point.
+
+```yaml
+- id: ssl-fix
+  type: include
+  include:
+    runbook: runbooks/ssl-check.yaml
+    with:                     # Optional: pass variables to sub-runbook
+      target: "{{ asset.hostname }}"
+      severity: critical
+    when: "{{ always }}"      # Optional: condition expression (default: always execute)
+```
+
+**Key fields:**
+- `include.runbook` (string): Path to sub-runbook YAML file (relative to embedded FS root)
+- `include.with` (map): Optional variable overrides passed to the sub-runbook
+- `include.when` (string): Optional condition expression (default: always)
+
+Sub-runbooks may themselves contain `include` steps (arbitrary nesting supported).
+
+---
+
+### §4.3 Complete Worked Example: SSL Verification Runbook
+
+This example demonstrates the `choice` + `collector` + `branch` + `include` pattern for a realistic SSL diagnostic workflow.
+
+```yaml
+apiVersion: gert/v1
+kind: Runbook
 id: ssl-diagnostic
+name: "SSL Certificate Diagnostic"
 version: "1.0"
-title: "SSL Certificate Diagnostic"
 description: "Guided SSL certificate failure diagnostic for web endpoints"
-requires_kit: false                  # true → fail fast at startup if kit absent
 
-vars:
-  target: "{{ asset.hostname }}"     # kit template variable
-
-steps:
-  - ...                              # ordered list of step definitions
-```
-
-#### Step Types
-
-##### `action` step
-
-Executes a tool and captures output. This is the default step type.
-
-```yaml
-- id: check-connectivity
-  type: action                       # default; can be omitted
-  title: "Check internet connectivity"
-  run: http-get
-  args:
-    url: "https://1.1.1.1"
-    timeout: 5s
-  on_failure: pause                  # pause | continue | abort (default: pause)
-```
-
-##### `prompt` step
-
-Pauses execution. Presents an interactive prompt in the right panel. Execution resumes only after the user submits a response.
-
-```yaml
-- id: diagnose-failure
-  type: prompt
-  title: "Diagnose failure"
-  question: "What symptom are you observing?"
-  choices:
-    - id: ssl_fail
-      label: "SSL certificate error in browser"
-    - id: unreachable
-      label: "Site is completely unreachable"
-    - id: slow
-      label: "Site loads but is very slow"
-  evidence:                          # optional; can appear with or without choices
-    label: "Any error message shown (optional)"
-    required: false
-  open_url: "https://{{ target }}"   # optional; TUI calls open/xdg-open before rendering prompt
-  branch:
-    ssl_fail:
-      steps:
-        - ...                        # inline steps for this branch
-    unreachable:
-      include: runbooks/network-diag.yaml
-    slow:
-      steps:
-        - ...
-```
-
-**`choices[]` schema**:
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `id` | string | ✅ | Machine identifier; used as branch key |
-| `label` | string | ✅ | Human-readable label shown in radio list |
-
-**`evidence{}` schema**:
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `label` | string | ✅ | Placeholder/description text for the input field |
-| `required` | bool | ✅ | If true, submit is blocked until field is non-empty |
-
-A prompt step may have `choices` only, `evidence` only, or both. It must have at least one.
-
-##### `branch` step
-
-Not a top-level step type — `branch:` is a field on a `prompt` step (see above). Inline or `include:` per choice ID.
-
-**`branch` value schema**:
-
-```yaml
-branch:
-  <choice_id>:
-    steps:          # inline: list of step definitions
-      - ...
-  <choice_id>:
-    include: path/to/sub-runbook.yaml   # path relative to embed root
-```
-
-`steps:` and `include:` are mutually exclusive per branch entry. A branch entry must have exactly one of the two.
-
-##### `include:` clause
-
-Used inside a branch entry to load steps from an external runbook YAML file at runtime.
-
-```yaml
-branch:
-  unreachable:
-    include: runbooks/network-diag.yaml    # path relative to embedded FS root
-```
-
-At runtime the engine reads the file from the embedded FS, substitutes its steps for the branch path, and executes them as if inline. Sub-runbooks may themselves contain prompt steps and `include:` clauses (arbitrary nesting).
-
-##### `terminal` step
-
-Stops execution immediately. Shows final report without executing remaining steps.
-
-```yaml
-- id: critical-failure
-  type: terminal
-  message: "Critical failure detected. Escalate to on-call. Run ID: {{ run_id }}"
-```
-
-### Example Runbook — Network Diagnostic with SSL Branch
-
-```yaml
-id: network-diagnostic
-version: "1.0"
-title: "Network Diagnostic"
-description: "Diagnose connectivity issues with SSL and network path sub-checks"
-requires_kit: false
+metadata:
+  tui:
+    entry: true               # Entry runbook for the binary
+    requires_kit: false       # Does not require a kit
+    description: "Diagnose SSL certificate failures"
 
 vars:
   target: "portal.corp.example.com"
 
 steps:
+  # Step 1: Check internet connectivity
   - id: check-internet
-    type: action
+    type: cli
     title: "Verify internet connectivity"
-    run: http-get
-    args:
-      url: "https://1.1.1.1"
-      timeout: 5s
+    command: curl -I --max-time 5 https://1.1.1.1
+    on_failure: pause
 
+  # Step 2: Check DNS resolution
   - id: check-dns
-    type: action
+    type: cli
     title: "Resolve target hostname"
-    run: dns-lookup
-    args:
-      host: "{{ target }}"
+    command: nslookup {{ target }}
 
+  # Step 3: Attempt HTTPS connection
   - id: check-https
-    type: action
+    type: cli
     title: "HTTPS endpoint reachable"
-    run: http-get
-    args:
-      url: "https://{{ target }}"
-      timeout: 10s
-      expect_status: 200
+    command: curl -I --max-time 10 https://{{ target }}
+    on_failure: continue      # Don't stop execution — we'll diagnose the failure
 
-  - id: triage
-    type: prompt
-    title: "Triage failure"
-    question: "The HTTPS check failed. What symptom are you observing in your browser?"
-    choices:
-      - id: ssl_error
-        label: "SSL / certificate error"
-      - id: connection_refused
-        label: "Connection refused or timeout"
-      - id: auth_error
-        label: "401 / 403 — authentication error"
-    branch:
-      ssl_error:
-        include: runbooks/ssl-check.yaml
-      connection_refused:
-        steps:
-          - id: traceroute
-            type: action
-            title: "Trace network path"
-            run: sys-cli
-            args:
-              cmd: traceroute
-              fallback: tracepath
-              target: "{{ target }}"
-          - id: record-hop
-            type: prompt
-            question: "At which hop does the trace stop?"
-            evidence:
-              label: "Last reachable hop IP"
-              required: true
-      auth_error:
-        steps:
-          - id: check-env-token
-            type: action
-            title: "Check REGISTRY_TOKEN env var"
-            run: env-check
-            args:
-              var: REGISTRY_TOKEN
-          - id: terminal-auth
-            type: terminal
-            message: "Auth failure detected. Verify token and retry. Run ID: {{ run_id }}"
+  # Step 4: User selects what they observed
+  - id: verify-ssl-choice
+    type: choice
+    prompt: "What did you see when you opened https://{{ target }} in your browser?"
+    options:
+      - label: "Padlock is green and 'Secure' is shown"
+        value: ssl_ok
+      - label: "Browser shows 'Not Secure' or certificate warning"
+        value: ssl_fail
+      - label: "Site didn't load at all (connection timeout or refused)"
+        value: unreachable
+    variable: ssl_result
 
+  # Step 5: Collect evidence (free-text observation notes)
+  - id: verify-ssl-notes
+    type: collector
+    prompt: "Provide additional details about what you observed"
+    fields:
+      - name: observation
+        type: text
+        label: "Describe what you saw (error messages, browser behavior, etc.)"
+        required: false
+        multiline: true
+        hint: "Include any error codes, certificate issuer names, or other details"
+
+      - name: browser
+        type: select
+        label: "Which browser did you use?"
+        required: true
+        options:
+          - label: "Chrome"
+            value: chrome
+          - label: "Firefox"
+            value: firefox
+          - label: "Safari"
+            value: safari
+          - label: "Edge"
+            value: edge
+
+  # Step 6: Branch based on the user's selection
+  - id: ssl-branch
+    type: branch
+    branches:
+      # Branch 1: SSL failure → load SSL diagnostic sub-runbook
+      - condition: ssl_result == "ssl_fail"
+        label: "SSL failure detected — run SSL diagnostic"
+        steps:
+          - id: ssl-fix
+            type: include
+            include:
+              runbook: runbooks/ssl-check.yaml
+              with:
+                target: "{{ target }}"
+
+      # Branch 2: Site unreachable → load network diagnostic sub-runbook
+      - condition: ssl_result == "unreachable"
+        label: "Site unreachable — run network diagnostic"
+        steps:
+          - id: network-check
+            type: include
+            include:
+              runbook: runbooks/network-diag.yaml
+              with:
+                target: "{{ target }}"
+
+      # Branch 3: SSL is OK → continue with performance check
+      - else: true
+        label: "SSL is valid — check site performance"
+        steps:
+          - id: check-performance
+            type: cli
+            title: "Measure HTTPS response time"
+            command: curl -o /dev/null -s -w "Total time: %{time_total}s\n" https://{{ target }}
+
+  # Step 7: Generate final report
   - id: report
-    type: action
+    type: cli
     title: "Generate diagnostic summary"
-    run: generate-report
-    args:
-      output: "network-diagnostic-{{ run_id }}.txt"
+    command: echo "SSL diagnostic complete. Run ID: {{ run_id }}"
 ```
+
+**Pattern breakdown:**
+1. `choice` step collects user's observation → stores in `ssl_result` variable
+2. `collector` step gathers free-text evidence → stores in `observation` and `browser` variables
+3. `branch` step evaluates `ssl_result` variable → routes to one of three branches
+4. `include` steps inside branches load sub-runbooks for SSL or network diagnostics
+
+---
+
+### §4.4 Recommended Patterns
+
+#### Pattern 1: Choice-Driven Branching
+
+Use `choice` to set a variable, then `branch` on that variable:
+
+```yaml
+- id: symptom-choice
+  type: choice
+  prompt: "What symptom are you observing?"
+  options:
+    - label: "Site is slow"
+      value: slow
+    - label: "Site is down"
+      value: down
+  variable: symptom
+
+- id: symptom-branch
+  type: branch
+  branches:
+    - condition: symptom == "slow"
+      steps: [...]
+    - condition: symptom == "down"
+      steps: [...]
+```
+
+#### Pattern 2: Combined Choice + Evidence
+
+Use `choice` for structured selection + `collector` for free-text notes:
+
+```yaml
+- id: choose-symptom
+  type: choice
+  prompt: "Select the issue"
+  options: [...]
+  variable: issue_type
+
+- id: collect-details
+  type: collector
+  prompt: "Provide additional context"
+  fields:
+    - name: notes
+      type: text
+      label: "What else did you observe?"
+      multiline: true
+```
+
+#### Pattern 3: Route to Sub-Runbook
+
+Use `decision` to present routes, each loading a different sub-runbook:
+
+```yaml
+- id: triage
+  type: decision
+  prompt: "Select the diagnostic to run"
+  routes:
+    - label: "SSL diagnostic"
+      runbook: runbooks/ssl-check.yaml
+    - label: "Network diagnostic"
+      runbook: runbooks/network-diag.yaml
+    - label: "Performance diagnostic"
+      runbook: runbooks/perf-check.yaml
+```
+
+#### Pattern 4: Inline Sub-Runbook in Branch
+
+Use `include` inside a `branch` arm's `steps:`:
+
+```yaml
+- id: conditional-include
+  type: branch
+  branches:
+    - condition: issue_type == "ssl"
+      steps:
+        - type: include
+          include:
+            runbook: runbooks/ssl-check.yaml
+```
+
+---
+
+### §4.5 What gert-tui Does NOT Need
+
+- ❌ No custom YAML parser
+- ❌ No compiler from simplified syntax to gert v2 primitives
+- ❌ No new step type definitions
+
+The `pkg/schema` package from gert v2 **is** the runbook schema.
+
+---
+
+### §4.6 TUI-Specific Runbook Metadata
+
+The only gert-tui-specific additions are in the runbook header (not new step types):
+
+```yaml
+apiVersion: gert/v1
+kind: Runbook
+id: net-diag
+name: "Network Diagnostic"
+metadata:
+  tui:
+    entry: true          # Marks this as the entry runbook for the binary
+    requires_kit: true   # Fails fast if no kit is provided
+    description: "Diagnose network connectivity issues"
+```
+
+These are standard gert v2 `metadata:` fields — **no schema changes needed**. The `metadata.tui` namespace is available for any gert v2 consumer to use for custom metadata
 
 ---
 
