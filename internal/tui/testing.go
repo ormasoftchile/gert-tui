@@ -1,10 +1,17 @@
 package tui
 
+import "github.com/ormasoftchile/gert/pkg/engine"
+
 // IsImplemented returns true when the full TUI implementation is complete.
 // Tests will skip if this returns false.
 func IsImplemented() bool {
 	// Roy has implemented the core TUI functionality
 	return true
+}
+
+// WrapEvent wraps an engine.Event for use in Update() calls during testing.
+func WrapEvent(evt engine.Event) eventMsg {
+	return eventMsg(evt)
 }
 
 // Test helpers for TUIApp

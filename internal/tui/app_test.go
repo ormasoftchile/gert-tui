@@ -39,11 +39,11 @@ promptReqs := make(chan tui.PromptRequest, 1)
 app := tui.NewTUIApp(handle, "test.yaml", promptReqs)
 
 evt := engine.Event{
-Kind: "step/started",
+Kind:    "step/started",
 Payload: map[string]any{"step_id": "step-1"},
 }
 
-updatedModel, _ := app.Update(evt)
+updatedModel, _ := app.Update(tui.WrapEvent(evt))
 updatedApp := updatedModel.(*tui.TUIApp)
 
 stepStatus := updatedApp.GetStepStatus("step-1")
@@ -61,10 +61,10 @@ handle := newFakeRunHandle()
 promptReqs := make(chan tui.PromptRequest, 1)
 app := tui.NewTUIApp(handle, "test.yaml", promptReqs)
 
-updatedModel, _ := app.Update(engine.Event{
-Kind: "step/completed",
+updatedModel, _ := app.Update(tui.WrapEvent(engine.Event{
+Kind:    "step/completed",
 Payload: map[string]any{"step_id": "step-2"},
-})
+}))
 updatedApp := updatedModel.(*tui.TUIApp)
 
 stepStatus := updatedApp.GetStepStatus("step-2")
@@ -82,10 +82,10 @@ handle := newFakeRunHandle()
 promptReqs := make(chan tui.PromptRequest, 1)
 app := tui.NewTUIApp(handle, "test.yaml", promptReqs)
 
-updatedModel, _ := app.Update(engine.Event{
-Kind: "step/failed",
+updatedModel, _ := app.Update(tui.WrapEvent(engine.Event{
+Kind:    "step/failed",
 Payload: map[string]any{"step_id": "step-3", "error": "command not found"},
-})
+}))
 updatedApp := updatedModel.(*tui.TUIApp)
 
 if updatedApp.GetStepStatus("step-3") != "failed" {
@@ -102,10 +102,10 @@ handle := newFakeRunHandle()
 promptReqs := make(chan tui.PromptRequest, 1)
 app := tui.NewTUIApp(handle, "test.yaml", promptReqs)
 
-updatedModel, _ := app.Update(engine.Event{
-Kind: "run/failed",
+updatedModel, _ := app.Update(tui.WrapEvent(engine.Event{
+Kind:    "run/failed",
 Payload: map[string]any{"error": "critical failure"},
-})
+}))
 updatedApp := updatedModel.(*tui.TUIApp)
 
 if updatedApp.GetRunStatus() != "failed" {
