@@ -6,97 +6,32 @@ Stack: Go, bubbletea, lipgloss, go:embed, YAML runbooks
 User: Cristian
 Design reference: /Volumes/Projects/gert/.squad/tmp/brainstorm-ken-tui.md
 
-Key testing priorities (bootstrapped 2026-04-28):
-- Runbook engine: step sequencing, branching, include: composition
-- Prompt system: choices + evidence, required vs optional
-- Embedded asset integrity: SHA256 verification
-- Distribution: binary runs without installation on macOS + Linux
-- Terminal resize handling
+**Testing competencies (2026-04-28):**
+- Channel bridge testing: TUIPromptProvider bridging gert's sync calls to bubbletea async event loop
+- Bubbletea model testing: Direct Update() calls + tea.Msg inspection (no terminal I/O)
+- Embedded FS testing: go:embed integrity verification, YAML parsing, schema validation
+- Event handling: step lifecycle (started/completed/failed/skipped) + run lifecycle events
+- IsImplemented() guards for gradual implementation
 
-## Learnings
+**Gert v2 interface contract:**
+- input.PromptProvider: 3 methods (PromptChoice, PromptDecision, PromptForm) taking context.Context
+- RunHandle.State() returns ExecutionPlan; Events() returns <-chan engine.Event
+- Event kinds: step/started, step/completed, step/failed, step/skipped, step/output, run/failed, run/completed
 
-### 2026-04-28: Test scaffold for TUI components
+**v0 test strategy:**
+- TUIPromptProvider: 5/5 (channel bridge, context cancellation)
+- Embedded assets: 5/6 (files readable, YAML parsable, schema validated)
+- TUIApp event handling: Window resize + engine events (state updates, not rendering)
+- Deferred: Full rendering, keyboard input, goroutine coordination
 
-**Test patterns used:**
-1. **Channel bridge testing**: TUIPromptProvider implements input.PromptProvider by bridging gert's synchronous calls to bubbletea's async event loop via channels. Tests verify:
-   - Request is sent on the channel
-   - Method blocks until response arrives
-   - Context cancellation works correctly
-   - Each method (PromptChoice, PromptDecision, PromptForm) sends the right request type
+**Implementation patterns learned:**
+- TUIPromptProvider: separate Response + Err channels
+- TUIApp: pointer receiver, step tracking via steps[] slice with StepView structs
+- Test helpers: testhelper_test.go, testing.go (IsImplemented flag, WrapEvent/WrapPrompt)
 
-2. **Bubbletea model testing**: TUIApp.Update() can be tested without running the full terminal:
-   - Call Update() directly with tea.Msg types
-   - Inspect the returned model state
-   - No need for actual terminal I/O during tests
-   - Events from gert engine are also tea.Msg types
+## Latest Work
 
-3. **Embedded FS testing**: Verify go:embed integrity:
-   - Directory structure is correct
-   - Files are readable
-   - YAML is parsable
-   - Required schema fields are present
-
-**Roy's implementation notes:**
-- TUIPromptProvider uses separate Response and Err channels (not just one response channel)
-- TUIApp constructor takes (handle, runbookName, promptReqs chan) — not just handle
-- TUIApp is a pointer receiver (*TUIApp) not value (TUIApp)
-- Step output is stored globally in TUIApp.output, not per-step
-- Step status is tracked in steps[] slice with StepView structs
-
-**Gert interface details:**
-- input.PromptProvider has 3 methods: PromptChoice, PromptDecision, PromptForm
-- All take context.Context as first param
-- All return (*Response, error)
-- Request types have Payload fields with type-specific data (Options, Routes, Fields)
-- engine.Event has Kind string and Payload map[string]any
-- Event kinds: "step/started", "step/completed", "step/failed", "step/skipped", "step/output", "run/failed", "run/completed"
-- RunHandle.State() returns RunState which includes Plan *ExecutionPlan (since gert v2)
-- Events() returns <-chan engine.Event
-
-**Test skip guards:**
-- IsImplemented() function allows gradual implementation
-- Tests are written against intended API even if not fully implemented
-- Compiles cleanly with Roy's partial implementation
-
-## 2026-04-29: Session Complete — Test Strategy Finalized
-
-**Outcome:** Full test strategy written. Test scaffolding complete (5/6 embed, 5/5 prompt, 1/5 app awaiting Roy blocker).
-
-**Test strategy summary (2026-04-29T01:00:25Z):**
-
-**Tested in v0:**
-1. TUIPromptProvider (internal/tui/prompt_test.go) — 5/5 coverage
-   - Channel bridge communication (request/response/error channels)
-   - Each prompt method sends correct request type
-   - Methods block until response received
-   - Context cancellation propagates
-2. Embedded assets (internal/embed/embed_test.go) — 5/6 coverage
-   - Files readable from embed.FS
-   - YAML parsable
-   - Required schema fields present
-3. TUIApp event handling (internal/tui/app_test.go) — 1/5 coverage (Roy blocker)
-   - Window resize updates dimensions
-   - Engine events update state (step/started→running, step/completed→completed, etc.)
-   - Run-level events (run/completed, run/failed)
-
-**Deferred to v0.1:**
-- Full rendering output (golden files too high-maintenance)
-- Keyboard input handling (brittle simulation required)
-- RunHandle goroutine coordination (flake-prone)
-- gert engine integration (gert has own test suite)
-- Cross-compilation + binary size (CI concern)
-
-**Architecture highlights:**
-- Tests verify state updates, not terminal output
-- No real terminal I/O required
-- Goroutine-based channel tests for prompt bridge
-- Test helpers: testhelper_test.go, testing.go with IsImplemented() flag
-
-**Roy blocker impact:** app_test.go cannot complete full event suite until Roy unblocks engine integration in main.go.
-
-**Next:** Roy resolves internal package blocker → Pris completes app_test.go event coverage.
-
-## 2026-04-28: Full Test Suite Execution After Implementation Complete
+## 2026-04-29: TUI Snapshot Testing with teatest
 
 **Context:** Roy completed the full gert-tui implementation. Ran complete test suite to validate.
 
@@ -215,3 +150,73 @@ Key testing priorities (bootstrapped 2026-04-28):
 - Decisions merged; inbox cleared
 - Orchestration logs documented; session log captured
 - Roy & Pris history updated; ready for integration phase
+
+## 2026-04-29: TUI Snapshot Testing with teatest
+
+**Context:** Cristian requested automated, headless verification of TUI rendering — not just state machine tests. This complements existing state tests with visual regression testing.
+
+**Implementation:**
+- Added `github.com/charmbracelet/x/exp/teatest` dependency (official bubbletea testing library)
+- Created `internal/tui/snapshot_test.go` with 6 snapshot test cases
+- Uses `golden.RequireEqual()` to compare rendered output against stored golden files
+- Golden files stored in `internal/tui/testdata/*.golden`
+
+**Test Cases (all PASS):**
+1. **TestSnapshot_InitialRender**: 80×24 window, no events yet, all steps pending (· icon)
+   - Shows 3-panel layout: step list (left), empty output (right), status bar (bottom)
+   - Status bar: "RUNNING | Step 0 of 3 | Status: running"
+
+2. **TestSnapshot_StepRunning**: After step/started event for "step-1"
+   - Step icon changes from · (pending) to ▶ (running)
+   - Status updates dynamically
+
+3. **TestSnapshot_StepCompleted**: After step/completed event
+   - Step icon changes to ✓ (completed)
+   - Shows completed state in step list
+
+4. **TestSnapshot_PromptModal**: Choice prompt overlay rendering
+   - Centered modal with rounded border (Catppuccin Mauve)
+   - Three options: DNS Lookup, Traceroute, SSL Certificate Check
+   - First option selected (▶ indicator)
+   - Instruction text: "Use ↑↓ to navigate, Enter to select"
+
+5. **TestSnapshot_NarrowTerminal**: 40×20 window (below 80×24 minimum)
+   - Shows degraded message: "Terminal too small (40x20). Resize to at least 80x24 to continue."
+   - No crash or rendering errors
+
+6. **TestSnapshot_RunComplete**: All 3 steps completed
+   - All step icons show ✓
+   - Status bar: "COMPLETED | Step 3 of 3 | Status: completed"
+
+**Test Helpers Added:**
+- `WrapPrompt(PromptRequest) promptMsg` in `testing.go` (mirrors existing `WrapEvent`)
+- Reuses existing `newFakeRunHandle()` from `testhelper_test.go`
+
+**Golden File Workflow:**
+- Generate: `go test ./internal/tui/... -run TestSnapshot -update`
+- Verify: `go test ./internal/tui/... -run TestSnapshot`
+- Golden files are plain text ANSI renders (human-readable diffs on failures)
+
+**Test Results:**
+- Snapshot tests: 6/6 PASS
+- Full test suite: 29/29 PASS (23 pre-existing + 6 new)
+  - cmd/gert-tui: 14 tests (includes 3 subtests for YAML validation)
+  - internal/tui: 15 tests (10 state + 5 prompt + 6 snapshot = 21, but organized as 15 top-level)
+
+**Key Learnings:**
+1. **teatest vs golden**: teatest package is available, but `golden.RequireEqual()` is the core API for snapshot comparison
+2. **Rendering without bubbletea.Program**: Can call `app.View()` directly after `Update()` — no need to run full terminal event loop
+3. **Modal overlay placement**: lipgloss.Place() centers the modal over the 3-panel layout, with whitespace styled as overlay color
+4. **Graceful degradation works**: Narrow terminal test confirms the error message is clear and layout doesn't crash
+5. **Prompt state injection**: Can inject PromptRequest via `WrapPrompt()` helper to test modal rendering without actual channel communication
+
+**Value:**
+- Automated visual regression testing — catches layout bugs, icon rendering issues, color changes
+- Human-readable diffs in golden files make test failures easy to debug
+- Complements state machine tests — verifies what user actually sees, not just internal state
+- No manual TUI testing needed for basic rendering correctness
+
+**Next:**
+- If layout changes (e.g., panel widths, status bar format), regenerate golden files with `-update`
+- Consider adding snapshot tests for keyboard navigation states (cursor position, scroll offset)
+- Deferred: Output panel scrolling tests (requires step/output event injection)
