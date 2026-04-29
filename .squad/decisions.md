@@ -136,3 +136,14 @@
 **Decision:** If `required: true` on evidence field and field empty, `Enter` produces no action. Hint changes to `⚠  Type your observation above`.  
 **Rationale:** Provides clear feedback that field is required. Prevents accidental skip.  
 **UX impact:** Disables submission until required field filled.
+
+## 2026-04-28: main.go Engine Integration Complete
+
+**By:** Roy  
+**Status:** ✅ COMPLETE  
+**What:** main.go fully wired to gert's `pkg/run` public API. Binary builds successfully (12MB arm64).  
+**Implementation:** `run.Config{ RunbookFS, RunbookName, Client: "tui", PromptProvider }`. TUIPromptProvider bridges sync prompts → async bubbletea. Engine.Next() loop in background; TUI owns main thread.  
+**Test Status:** cmd/gert-tui tests PASS; 4 internal/tui pre-existing failures (async test harness required).  
+**Blockers Resolved:** go:embed (runbooks relocated to cmd/gert-tui/runbooks/), gert internal packages (Brian's pkg/run public API).  
+**Commit:** 17a37f2 — "feat: wire main.go to pkg/run — complete engine integration"  
+**Next:** Integration testing, async test harness (Pris), future enhancements (Variables, TraceWriter).
