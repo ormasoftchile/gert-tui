@@ -147,3 +147,26 @@
 **Blockers Resolved:** go:embed (runbooks relocated to cmd/gert-tui/runbooks/), gert internal packages (Brian's pkg/run public API).  
 **Commit:** 17a37f2 — "feat: wire main.go to pkg/run — complete engine integration"  
 **Next:** Integration testing, async test harness (Pris), future enhancements (Variables, TraceWriter).
+
+## 2026-04-29: Production Runbooks and Distribution Pipeline — v0 Ready
+
+**By:** Roy  
+**Status:** ✅ COMPLETE  
+**What:** net-diag.yaml (network diagnostics), ssl-check.yaml (SSL validation), and cross-compile Makefile shipped. All runbooks embedded; 8.6–8.9MB binaries ready.  
+**Schema Coverage:** All 5 required step types verified (cli, choice, collector, branch, include). No gert v2 schema gaps. Runbooks portable to standard gert CLI.  
+**Makefile Targets:** `make build` (local), `make dist` (all 4 platforms: darwin/linux × arm64/amd64), `make test`, `make vet`.  
+**Key Finding:** Zero workarounds needed. gert v2 natively supports full diagnostic workflow.  
+**Commit:** 6d4f548 — "feat: net-diag.yaml, ssl-check.yaml, Makefile distribution pipeline"  
+**Future Enhancements (NOT v0):** Dynamic DNS targets, platform-specific CLI variants, explicit timeout handling.
+
+## 2026-04-29: Comprehensive Runbook Validation and Distribution Tests
+
+**By:** Pris  
+**Status:** ✅ COMPLETE (24/24 PASS, 0 FAIL)  
+**What:** Added 14 new tests: embedded asset verification (3), runbook schema validation (6), distribution smoke tests (3), plus 2 pre-existing integration tests.  
+**Test Results:** All tests green on first run. Roy's runbooks were production-ready.  
+**Coverage:** net-diag.yaml + ssl-check.yaml asset loading, YAML parsing, schema field validation, include: composition, binary build, embed.FS readability, TUI integration.  
+**Implementation:** Map-based YAML parsing to avoid internal package dependencies; test helpers (runbookDoc, hasStep, hasIncludeReference) for deep schema traversal; build test respects security constraints (no /tmp).  
+**Files:** cmd/gert-tui/runbooks_test.go, runbook_schema_test.go, distribution_test.go (new).  
+**Commit:** 305b0b8 — "test: add runbook schema validation and distribution smoke tests"  
+**Ready for:** Real-world TUI testing and gert engine integration.

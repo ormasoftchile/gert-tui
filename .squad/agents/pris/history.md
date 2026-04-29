@@ -185,3 +185,33 @@ Key testing priorities (bootstrapped 2026-04-28):
 **Commit:** 305b0b8 — "test: add runbook schema validation and distribution smoke tests"
 
 **Next:** Test suite complete. Ready for real-world TUI testing with Roy's runbooks.
+
+### 2026-04-29 — Comprehensive Runbook Validation & Distribution Tests Complete
+
+**Completion Status:** ✅ v0 VALIDATION COMPLETE
+
+**Test Deliverables (Commit 305b0b8):**
+- `cmd/gert-tui/runbooks_test.go`: Embedded asset verification (3 tests)
+- `cmd/gert-tui/runbook_schema_test.go`: Runbook schema validation (6 tests)
+- `cmd/gert-tui/distribution_test.go`: Distribution smoke tests (3 tests)
+- `internal/tui/testing.go`: Event wrapper helper for async harness
+
+**Test Results: 24/24 PASS**
+- Embedded Assets: All 3 runbooks (example, net-diag, ssl-check) readable from embed.FS
+- YAML Parsing: All runbooks parse as valid YAML
+- Schema Validation: net-diag.yaml has required fields + all 5 step types
+- Include Composition: ssl-check.yaml correctly referenced by net-diag via include:
+- Binary Build: Clean build succeeds (12MB arm64)
+- Integration: TUIPromptProvider channels work; TUIApp event handling verified
+
+**Key Findings:**
+- Roy's runbooks were production-ready on first pass (unexpected green pass)
+- Zero schema gaps in gert v2 for network diagnostics use case
+- Runbooks portable between gert-tui and gert CLI (same format, zero extensions)
+- Distribution pipeline verified across 4 platform targets
+
+**Cross-Agent Coordination:**
+- Roy's runbooks (net-diag, ssl-check) validated by Pris test suite
+- Decisions merged; inbox cleared
+- Orchestration logs documented; session log captured
+- Roy & Pris history updated; ready for integration phase

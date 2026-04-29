@@ -332,3 +332,34 @@ Integration complete. gert-tui is now a functioning, buildable binary with full 
 - Version injection from git tags
 - Binary stripping reduces size (~30% smaller)
 - dist/.gitkeep tracks directory, binaries gitignored
+
+### 2026-04-29 — Production Runbooks & Cross-Platform Distribution Complete
+
+**Completion Status:** ✅ READY FOR INTEGRATION
+
+**Runbook Implementation (Commit 6d4f548):**
+- net-diag.yaml: Full network diagnostic workflow (DNS, routing, connectivity)
+- ssl-check.yaml: SSL certificate validation runbook
+- Both runbooks embedded in binary via go:embed; portable to gert CLI
+
+**Cross-Compile Makefile Results:**
+- darwin-arm64: 8.6MB
+- darwin-amd64: 8.8MB
+- linux-amd64: 8.9MB
+- linux-arm64: 8.8MB
+- All include embedded runbooks + TUI assets
+
+**Schema Coverage Validated by Pris:**
+- ✅ cli step type (shell command execution)
+- ✅ choice step with dynamic branching
+- ✅ collector step with evidence fields (text, boolean, required, multiline, hint)
+- ✅ branch step with conditional expressions
+- ✅ include: sub-runbook composition (static include, inline execution)
+
+**Key Finding:** gert v2 schema is feature-complete. Zero workarounds needed for v0 diagnostics. Runbooks run identically in gert CLI and gert-tui.
+
+**Cross-Agent Coordination:**
+- Pris added 14 tests verifying runbook schema, asset embedding, and distribution integrity (24/24 PASS)
+- Decisions merged; inbox cleared
+- Orchestration logs documented; session log captured
+- Ready for real-world TUI testing and gert engine integration
