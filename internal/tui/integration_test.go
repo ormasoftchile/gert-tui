@@ -1,0 +1,277 @@
+// TUI integration tests — drives the real TUIApp.Update() loop with actual tea.KeyMsg events.
+// These tests verify label/value correctness and full interaction flows end-to-end.
+
+package tui_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ormasoftchile/gert-tui/internal/interaction"
+	"github.com/ormasoftchile/gert-tui/internal/session"
+	"github.com/ormasoftchile/gert-tui/internal/tui"
+)
+
+// drainUntil processes messages from the session channel through app.Update()
+// until the condition is true or the timeout expires.
+// IMPORTANT: Commands returned by app.Update() when processing session messages
+// are discarded — they are waitForSessionMsg cmds designed for the bubbletea
+// runtime, not for test code. DoneMsgs are produced by key events, not session msgs.
+func drainUntil(t *testing.T, app *tui.TUIApp, sess *session.FakeSession, cond func(*tui.TUIApp) bool, timeout time.Duration) *tui.TUIApp {
+	t.Helper()
+	deadline := time.After(timeout)
+	for {
+		if cond(app) {
+			return app
+		}
+		select {
+		case <-deadline:
+			t.Fatal("timeout waiting for condition")
+			return app
+		case msg, ok := <-sess.Msgs():
+			if !ok {
+				return app
+			}
+			// Discard the returned cmd — it's waitForSessionMsg which would block.
+			m, _ := app.Update(msg)
+			app = m.(*tui.TUIApp)
+		}
+	}
+}
+
+// sendKey sends a key message to the app and processes any resulting DoneMsg.
+func sendKey(app *tui.TUIApp, msg tea.KeyMsg) (*tui.TUIApp, tea.Cmd) {
+	m, cmd := app.Update(msg)
+	return m.(*tui.TUIApp), cmd
+}
+
+// TestTUI_ChoiceSubmitsValue_NotLabel verifies the label/value bug is fixed and stays fixed.
+// The engine receives the Value ("dns_fail"), NOT the Label ("DNS failed").
+func TestTUI_ChoiceSubmitsValue_NotLabel(t *testing.T) {
+	script := session.NewScript().
+		AskChoice("route-decision", "What happened?", []session.ChoiceOption{
+			{Label: "DNS failed", Value: "dns_fail"},
+			{Label: "Yes, all passed", Value: "all_pass"},
+		})
+
+	fake := session.NewFakeSession(script)
+	app := tui.NewTUIApp(fake, "test-runbook")
+	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	app = m.(*tui.TUIApp)
+	fake.Start(context.Background())
+
+	// Drain until the choice interaction is active
+	app = drainUntil(t, app, fake, func(a *tui.TUIApp) bool {
+		return a.HasActiveInteraction()
+	}, 5*time.Second)
+
+	if !app.HasActiveInteraction() {
+		t.Fatal("expected active choice interaction")
+	}
+	if got := app.GetActiveInteractionKind(); got != "choice" {
+		t.Fatalf("expected choice interaction, got %q", got)
+	}
+
+	// Send Down to move cursor to "DNS failed" (index 0 → 1? No: index 0 is "DNS failed", Down moves to "all_pass")
+	// Wait — index 0 is "DNS failed". We want to select "DNS failed" (index 0, the default).
+	// So just press Enter to select the first option.
+	app, cmd := sendKey(app, tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd != nil {
+		result := cmd()
+		if dm, ok := result.(interaction.DoneMsg); ok {
+			m2, _ := app.Update(dm)
+			app = m2.(*tui.TUIApp)
+		}
+	}
+
+	// Drain until interaction is cleared
+	_ = app // app may already have no interaction
+
+	responses := fake.Responses()
+	if len(responses) == 0 {
+		t.Fatal("expected at least one response")
+	}
+	if responses[0].Kind != "choice" {
+		t.Errorf("want response kind=choice, got %q", responses[0].Kind)
+	}
+	if len(responses[0].Selected) == 0 {
+		t.Fatal("expected Selected to be non-empty")
+	}
+	// The critical assertion: value "dns_fail", NOT label "DNS failed"
+	if responses[0].Selected[0] != "dns_fail" {
+		t.Errorf("want Selected[0]='dns_fail' (value), got %q (label/value mismatch!)", responses[0].Selected[0])
+	}
+}
+
+// TestTUI_FormSubmitsAllFields verifies multi-field form collects all values correctly.
+func TestTUI_FormSubmitsAllFields(t *testing.T) {
+	script := session.NewScript().
+		AskForm("evidence", "Fill the form", []session.FormField{
+			{Name: "notes", Label: "Notes", Required: true},
+			{Name: "approved", Label: "Approved", Required: true},
+		})
+
+	fake := session.NewFakeSession(script)
+	app := tui.NewTUIApp(fake, "test-runbook")
+	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	app = m.(*tui.TUIApp)
+	fake.Start(context.Background())
+
+	// Drain until form interaction is active
+	app = drainUntil(t, app, fake, func(a *tui.TUIApp) bool {
+		return a.HasActiveInteraction() && a.GetActiveInteractionKind() == "form"
+	}, 5*time.Second)
+
+	if !app.HasActiveInteraction() {
+		t.Fatal("expected active form interaction")
+	}
+	if got := app.GetActiveInteractionKind(); got != "form" {
+		t.Fatalf("expected form interaction, got %q", got)
+	}
+
+	// Type "test note" into first field
+	for _, ch := range "test note" {
+		app, _ = sendKey(app, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{ch}})
+	}
+
+	// Tab to second field
+	app, _ = sendKey(app, tea.KeyMsg{Type: tea.KeyTab})
+
+	// Type "yes" in second field
+	for _, ch := range "yes" {
+		app, _ = sendKey(app, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{ch}})
+	}
+
+	// Enter to submit
+	app, cmd := sendKey(app, tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd != nil {
+		result := cmd()
+		if dm, ok := result.(interaction.DoneMsg); ok {
+			m2, _ := app.Update(dm)
+			app = m2.(*tui.TUIApp)
+		}
+	}
+
+	responses := fake.Responses()
+	if len(responses) == 0 {
+		t.Fatal("expected at least one response")
+	}
+	if responses[0].Kind != "form" {
+		t.Errorf("want response kind=form, got %q", responses[0].Kind)
+	}
+	if responses[0].Values["notes"] != "test note" {
+		t.Errorf("want notes='test note', got %v", responses[0].Values["notes"])
+	}
+	if responses[0].Values["approved"] != "yes" {
+		t.Errorf("want approved='yes', got %v", responses[0].Values["approved"])
+	}
+}
+
+// TestTUI_ChoiceThenForm_FullFlow verifies a choice followed by a form — the sequence
+// that was broken by the label/value bug.
+func TestTUI_ChoiceThenForm_FullFlow(t *testing.T) {
+	script := session.NewScript().
+		EmitStepStarted("net-check", "Network Check", "cli").
+		EmitStepCompleted("net-check").
+		AskChoice("route-decision", "Select scenario", []session.ChoiceOption{
+			{Label: "Yes, all passed", Value: "all_pass"},
+			{Label: "DNS failed", Value: "dns_fail"},
+		}).
+		AskForm("dns-evidence", "Collect Evidence", []session.FormField{
+			{Name: "evidence", Label: "Evidence", Required: true},
+		}).
+		EmitRunCompleted()
+
+	fake := session.NewFakeSession(script)
+	app := tui.NewTUIApp(fake, "test-runbook")
+	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	app = m.(*tui.TUIApp)
+	fake.Start(context.Background())
+
+	// Drain until choice interaction is active
+	app = drainUntil(t, app, fake, func(a *tui.TUIApp) bool {
+		return a.HasActiveInteraction() && a.GetActiveInteractionKind() == "choice"
+	}, 5*time.Second)
+
+	if !app.HasActiveInteraction() {
+		t.Fatal("expected active choice interaction")
+	}
+
+	// Press Down to move to index 1 ("DNS failed"), then Enter
+	app, _ = sendKey(app, tea.KeyMsg{Type: tea.KeyDown})
+	app, cmd := sendKey(app, tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd != nil {
+		result := cmd()
+		if dm, ok := result.(interaction.DoneMsg); ok {
+			m2, _ := app.Update(dm)
+			app = m2.(*tui.TUIApp)
+		}
+	}
+
+	// Verify choice response recorded with correct value
+	responses := fake.Responses()
+	if len(responses) == 0 {
+		t.Fatal("expected choice response to be recorded")
+	}
+	if responses[0].Kind != "choice" {
+		t.Errorf("want response[0] kind=choice, got %q", responses[0].Kind)
+	}
+	if len(responses[0].Selected) == 0 || responses[0].Selected[0] != "dns_fail" {
+		t.Errorf("want response[0].Selected[0]='dns_fail', got %v", responses[0].Selected)
+	}
+
+	// Drain until form interaction is active
+	app = drainUntil(t, app, fake, func(a *tui.TUIApp) bool {
+		return a.HasActiveInteraction() && a.GetActiveInteractionKind() == "form"
+	}, 5*time.Second)
+
+	if !app.HasActiveInteraction() {
+		t.Fatal("expected active form interaction after choice")
+	}
+
+	// Type evidence text and submit
+	for _, ch := range "evidence text" {
+		app, _ = sendKey(app, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{ch}})
+	}
+	app, cmd = sendKey(app, tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd != nil {
+		result := cmd()
+		if dm, ok := result.(interaction.DoneMsg); ok {
+			m2, _ := app.Update(dm)
+			app = m2.(*tui.TUIApp)
+		}
+	}
+
+	// Drain until RunCompleted
+	app = drainUntil(t, app, fake, func(a *tui.TUIApp) bool {
+		return a.IsRunCompleted()
+	}, 5*time.Second)
+
+	if !app.IsRunCompleted() {
+		t.Errorf("expected run to be completed, got status=%q", app.GetRunStatus())
+	}
+
+	// Assert both responses
+	responses = fake.Responses()
+	if len(responses) < 2 {
+		t.Fatalf("expected 2 responses (choice + form), got %d", len(responses))
+	}
+
+	// Response 0: choice with value "dns_fail"
+	if responses[0].Kind != "choice" {
+		t.Errorf("want response[0] kind=choice, got %q", responses[0].Kind)
+	}
+	if len(responses[0].Selected) == 0 || responses[0].Selected[0] != "dns_fail" {
+		t.Errorf("want response[0].Selected[0]='dns_fail', got %v", responses[0].Selected)
+	}
+
+	// Response 1: form with evidence field
+	if responses[1].Kind != "form" {
+		t.Errorf("want response[1] kind=form, got %q", responses[1].Kind)
+	}
+	if responses[1].Values["evidence"] != "evidence text" {
+		t.Errorf("want response[1].Values['evidence']='evidence text', got %v", responses[1].Values["evidence"])
+	}
+}

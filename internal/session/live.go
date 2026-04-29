@@ -191,9 +191,9 @@ func (s *LiveSession) translatePromptRequest(req PromptRequest) tea.Msg {
 	switch req.Kind {
 	case "choice":
 		choiceReq := req.Payload.(input.ChoiceRequest)
-		options := make([]string, len(choiceReq.Options))
+		options := make([]ChoiceOption, len(choiceReq.Options))
 		for i, opt := range choiceReq.Options {
-			options[i] = opt.Label
+			options[i] = ChoiceOption{Label: opt.Label, Value: opt.Value}
 		}
 		return ChoiceRequestMsg{
 			StepID:  choiceReq.StepID,
@@ -203,9 +203,10 @@ func (s *LiveSession) translatePromptRequest(req PromptRequest) tea.Msg {
 
 	case "decision":
 		decisionReq := req.Payload.(input.DecisionRequest)
-		routes := make([]string, len(decisionReq.Routes))
+		routes := make([]ChoiceOption, len(decisionReq.Routes))
 		for i, route := range decisionReq.Routes {
-			routes[i] = route.Label
+			// input.Route has no Value field — label IS the identifier the engine matches on
+			routes[i] = ChoiceOption{Label: route.Label, Value: route.Label}
 		}
 		return DecisionRequestMsg{
 			StepID:  decisionReq.StepID,

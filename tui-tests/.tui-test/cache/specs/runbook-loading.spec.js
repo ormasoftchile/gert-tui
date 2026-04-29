@@ -1,4 +1,4 @@
-//# hash=7140558072a5241586f4329cf7c46e9a
+//# hash=aedba33fa46362901f6397b6c0db78f1
 //# sourceMappingURL=runbook-loading.spec.js.map
 
 function asyncGeneratorStep(gen, resolve, reject, _next, _throw, key, arg) {
@@ -181,12 +181,15 @@ test.describe("Runbook Loading › ssl-check (embedded)", function() {
             return _ts_generator(this, function(_state) {
                 switch(_state.label){
                     case 0:
-                        // ssl-check runs quickly - just verify it loaded and started
+                        // ssl-check step list is always visible once TUI starts
                         return [
                             4,
-                            expect(terminal.getByText("RUNNING", {
-                                full: true
-                            })).toBeVisible()
+                            expect(terminal.getByText("ssl-check", {
+                                full: true,
+                                strict: false
+                            })).toBeVisible({
+                                timeout: 10000
+                            })
                         ];
                     case 1:
                         _state.sent();

@@ -157,15 +157,9 @@ case session.ChoiceRequestMsg:
 m.activeInteraction = interaction.NewChoiceModel(msg)
 return m, waitForSessionMsg(m.sess.Msgs())
 
-case session.DecisionRequestMsg:
-// DecisionRequest uses ChoiceModel (same UI, routes are just options)
-choiceMsg := session.ChoiceRequestMsg{
-StepID:  msg.StepID,
-Prompt:  msg.Prompt,
-Options: msg.Routes,
-}
-m.activeInteraction = interaction.NewChoiceModel(choiceMsg)
-return m, waitForSessionMsg(m.sess.Msgs())
+	case session.DecisionRequestMsg:
+		m.activeInteraction = interaction.NewDecisionModel(msg)
+		return m, waitForSessionMsg(m.sess.Msgs())
 
 case session.FormRequestMsg:
 if len(msg.Fields) == 1 {

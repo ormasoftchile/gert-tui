@@ -16,6 +16,7 @@ var (
 type SingleFieldModel struct {
 	stepID   string
 	prompt   string
+	name     string
 	label    string
 	required bool
 	value    string
@@ -29,6 +30,7 @@ func NewSingleFieldModel(msg session.FormRequestMsg) SingleFieldModel {
 	return SingleFieldModel{
 		stepID:   msg.StepID,
 		prompt:   msg.Prompt,
+		name:     field.Name,
 		label:    field.Label,
 		required: field.Required,
 		value:    "",
@@ -58,7 +60,7 @@ func (m SingleFieldModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			return m, func() tea.Msg {
-				values := map[string]any{m.label: m.value}
+				values := map[string]any{m.name: m.value}
 				return DoneMsg{
 					Response: session.InteractionResponse{
 						Kind:   "form",

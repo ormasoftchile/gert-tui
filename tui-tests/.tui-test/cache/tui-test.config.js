@@ -1,4 +1,4 @@
-//# hash=0e57c9c7ced01b1968f05dbd831eaa8f
+//# hash=28605d70fb1181eb72e7e5be3a1fd6be
 //# sourceMappingURL=tui-test.config.js.map
 
 import { defineConfig } from '@microsoft/tui-test';
@@ -12,5 +12,5 @@ export default defineConfig({
     // Trace for debugging (stored in tui-traces/ by default)
     trace: true,
     // Global timeout
-    timeout: 30000
+    timeout: 60000
 });

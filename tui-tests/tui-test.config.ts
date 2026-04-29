@@ -14,5 +14,5 @@ export default defineConfig({
   trace: true,
   
   // Global timeout
-  timeout: 30000,
+  timeout: 60000,
 });

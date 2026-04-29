@@ -720,3 +720,31 @@ func TestNetDiagHappyPath(t *testing.T) {
 
 **Session Summary:**
 E2E harness complete. Pris can now write test scenarios that drive real runbooks through the full TUI stack with auto-answered prompts. Tests will catch integration bugs between gert engine, session layer, and TUI rendering.
+
+## 2026-05-XX: ChoiceOption Refactor Test Fixes + Real TUI Integration Tests
+
+**Task:** Fix compilation errors from ChoiceOption refactor; write real integration tests.
+
+**Part 1: Compilation fixes in `internal/tui/app_test.go`**
+
+All `[]string` usages in `AskChoice()` and `ChoiceRequestMsg.Options` were replaced with `[]session.ChoiceOption{Label, Value}`:
+- Lines 93, 101: `[]string{"a","b"}` → `[]session.ChoiceOption{{Label:"a",Value:"a"},{Label:"b",Value:"b"}}`
+- Lines 145, 159: `option1/option2` → proper ChoiceOption pairs
+- Line 249: net-diag choices now use real labels and values (`"all_pass"`, `"dns_fail"`, etc.)
+
+**Part 2: Real integration tests in `internal/tui/integration_test.go`**
+
+Three tests written in `package tui_test` driving `TUIApp.Update()` with real `tea.KeyMsg` events:
+1. `TestTUI_ChoiceSubmitsValue_NotLabel` — confirms Value not Label is sent to session
+2. `TestTUI_FormSubmitsAllFields` — confirms multi-field form collects all field values
+3. `TestTUI_ChoiceThenForm_FullFlow` — choice → form → RunCompleted full sequence
+
+**Key discovery: `drainUntil` must NOT execute cmds from session message processing.**
+When `app.Update(sessionMsg)` returns a `tea.Cmd`, that cmd is `waitForSessionMsg` — a blocking channel read designed for the bubbletea runtime. Calling `cmd()` in test code blocks forever when the session channel is empty. Discard all cmds in `drainUntil`; only execute cmds from key sends (which produce `DoneMsg`).
+
+**Bug found and fixed: `SingleFieldModel` used Label as map key instead of Name.**
+`singlefield.go` was storing field value as `map[string]any{m.label: m.value}`. Since `m.label` is the display label ("Evidence") not the field name ("evidence"), any test asserting `Values["evidence"]` would fail. Fixed by adding `name` field to `SingleFieldModel` and using `m.name` as the key. Also updated the stale assertion in `singlefield_test.go`.
+
+**Added:** `func (a *TUIApp) IsRunCompleted() bool` to `internal/tui/testing.go`.
+
+**Full suite result:** All 5 packages pass after fixes.

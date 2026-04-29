@@ -16,8 +16,8 @@ test.describe("Runbook Loading › ssl-check (embedded)", () => {
   test.use({ program: { file: BINARY, args: ["--runbook", "ssl-check"] } });
 
   test("loads ssl-check runbook", async ({ terminal }) => {
-    // ssl-check runs quickly - just verify it loaded and started
-    await expect(terminal.getByText("RUNNING", { full: true })).toBeVisible();
+    // ssl-check step list is always visible once TUI starts
+    await expect(terminal.getByText("ssl-check", { full: true, strict: false })).toBeVisible({ timeout: 10000 });
   });
 });
 

@@ -62,18 +62,26 @@ type RunFailedMsg struct {
 	Reason string
 }
 
+// ChoiceOption is a single selectable option with a display label and a value
+// to submit back to the engine. The engine evaluates conditions against Value,
+// not Label.
+type ChoiceOption struct {
+	Label string
+	Value string
+}
+
 // ChoiceRequestMsg asks the user to select from a list of options.
 type ChoiceRequestMsg struct {
 	StepID  string
 	Prompt  string
-	Options []string
+	Options []ChoiceOption
 }
 
 // DecisionRequestMsg asks the user to select a branch route.
 type DecisionRequestMsg struct {
 	StepID  string
 	Prompt  string
-	Routes  []string
+	Routes  []ChoiceOption
 }
 
 // FormField describes one field in a form request.

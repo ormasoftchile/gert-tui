@@ -90,7 +90,7 @@ func TestApp_OutputAppendsOnOutput(t *testing.T) {
 // Test 4: ShowsChoiceModelWhenPrompted
 func TestApp_ShowsChoiceModelWhenPrompted(t *testing.T) {
 	script := session.NewScript().
-		AskChoice("step1", "Choose an option", []string{"a", "b"})
+		AskChoice("step1", "Choose an option", []session.ChoiceOption{{Label: "a", Value: "a"}, {Label: "b", Value: "b"}})
 	
 	app := newTestAppWithSession(script)
 	
@@ -98,7 +98,7 @@ func TestApp_ShowsChoiceModelWhenPrompted(t *testing.T) {
 	app, _ = sendMsg(app, session.ChoiceRequestMsg{
 		StepID:  "step1",
 		Prompt:  "Choose an option",
-		Options: []string{"a", "b"},
+		Options: []session.ChoiceOption{{Label: "a", Value: "a"}, {Label: "b", Value: "b"}},
 	})
 	
 	if !app.HasActiveInteraction() {
@@ -142,7 +142,7 @@ func TestApp_ShowsFormModelWhenPrompted(t *testing.T) {
 // Test 6: SubmittingInteractionRespondsToSession
 func TestApp_SubmittingInteractionRespondsToSession(t *testing.T) {
 	script := session.NewScript().
-		AskChoice("step1", "Choose", []string{"option1", "option2"})
+		AskChoice("step1", "Choose", []session.ChoiceOption{{Label: "option1", Value: "option1"}, {Label: "option2", Value: "option2"}})
 	
 	fake := session.NewFakeSession(script)
 	app := tui.NewTUIApp(fake, "test-runbook")
@@ -156,7 +156,7 @@ func TestApp_SubmittingInteractionRespondsToSession(t *testing.T) {
 	app, _ = sendMsg(app, session.ChoiceRequestMsg{
 		StepID:  "step1",
 		Prompt:  "Choose",
-		Options: []string{"option1", "option2"},
+		Options: []session.ChoiceOption{{Label: "option1", Value: "option1"}, {Label: "option2", Value: "option2"}},
 	})
 	
 	if !app.HasActiveInteraction() {
@@ -246,7 +246,12 @@ func TestApp_FullDnsFailFlow(t *testing.T) {
 		EmitStepStarted("net-check", "Network Check", "cli").
 		EmitStepOutput("net-check", "checking network...").
 		EmitStepCompleted("net-check").
-		AskChoice("route-decision", "Select test scenario", []string{"all_pass", "dns_fail", "routing_fail", "tls_fail"}).
+		AskChoice("route-decision", "Select test scenario", []session.ChoiceOption{
+			{Label: "Yes, all passed", Value: "all_pass"},
+			{Label: "DNS failed", Value: "dns_fail"},
+			{Label: "Routing failed", Value: "routing_fail"},
+			{Label: "TLS failed", Value: "tls_fail"},
+		}).
 		EmitStepStarted("branch-diagnostics", "Branch Diagnostics", "branch").
 		AskForm("dns-evidence", "Collect DNS Evidence", []session.FormField{
 			{Name: "dns_config", Label: "DNS Config", Required: true},

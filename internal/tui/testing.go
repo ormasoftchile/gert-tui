@@ -93,7 +93,9 @@ func (m *TUIApp) GetSteps() []StepView {
 return m.steps
 }
 
-// ForceRespond bypasses interaction model UI and directly responds to the session.
+// IsRunCompleted returns true when the run has completed successfully.
+func (a *TUIApp) IsRunCompleted() bool { return a.status == "completed" }
+
 // Used in E2E tests to auto-answer prompts without simulating keystrokes.
 func (m *TUIApp) ForceRespond(r session.InteractionResponse) {
 m.sess.Respond(r)

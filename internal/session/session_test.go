@@ -146,7 +146,11 @@ func TestSession_StepEvents(t *testing.T) {
 // TestSession_ChoiceRequest verifies the choice prompt request/response cycle.
 func TestSession_ChoiceRequest(t *testing.T) {
 	script := NewScript().
-		AskChoice("step1", "Select network interface:", []string{"eth0", "wlan0", "lo"}).
+		AskChoice("step1", "Select network interface:", []ChoiceOption{
+			{Label: "eth0", Value: "eth0"},
+			{Label: "wlan0", Value: "wlan0"},
+			{Label: "lo", Value: "lo"},
+		}).
 		EmitRunCompleted()
 
 	fake := NewFakeSession(script)
@@ -173,7 +177,7 @@ func TestSession_ChoiceRequest(t *testing.T) {
 	if len(choiceMsg.Options) != 3 {
 		t.Fatalf("expected 3 options, got %d", len(choiceMsg.Options))
 	}
-	if choiceMsg.Options[0] != "eth0" || choiceMsg.Options[1] != "wlan0" || choiceMsg.Options[2] != "lo" {
+	if choiceMsg.Options[0].Value != "eth0" || choiceMsg.Options[1].Value != "wlan0" || choiceMsg.Options[2].Value != "lo" {
 		t.Errorf("unexpected options: %v", choiceMsg.Options)
 	}
 

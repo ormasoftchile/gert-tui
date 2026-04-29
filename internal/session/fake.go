@@ -73,8 +73,7 @@ func (s *Script) EmitRunFailed(reason string) *Script {
 }
 
 // AskChoice adds a ChoiceRequestMsg to the script.
-// The test must call session.Respond() to simulate the user's choice.
-func (s *Script) AskChoice(stepID, prompt string, options []string) *Script {
+func (s *Script) AskChoice(stepID, prompt string, options []ChoiceOption) *Script {
 	s.entries = append(s.entries, ChoiceRequestMsg{
 		StepID:  stepID,
 		Prompt:  prompt,
@@ -84,8 +83,7 @@ func (s *Script) AskChoice(stepID, prompt string, options []string) *Script {
 }
 
 // AskDecision adds a DecisionRequestMsg to the script.
-// The test must call session.Respond() to simulate the user's decision.
-func (s *Script) AskDecision(stepID, prompt string, routes []string) *Script {
+func (s *Script) AskDecision(stepID, prompt string, routes []ChoiceOption) *Script {
 	s.entries = append(s.entries, DecisionRequestMsg{
 		StepID:  stepID,
 		Prompt:  prompt,

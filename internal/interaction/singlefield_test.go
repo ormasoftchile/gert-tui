@@ -128,14 +128,14 @@ func TestSingleFieldModel_EnterSubmits(t *testing.T) {
 		t.Errorf("Response.Kind = %q, want %q", done.Response.Kind, "form")
 	}
 	
-	// Roy's implementation uses field.Label as the key, not field.Name
-	val, ok := done.Response.Values["Enter text"]
+	// The response key is the field Name, not the Label
+	val, ok := done.Response.Values[fieldName]
 	if !ok {
-		t.Fatalf("'Enter text' (label) not in Response.Values, keys: %v", done.Response.Values)
+		t.Fatalf("%q (field name) not in Response.Values, keys: %v", fieldName, done.Response.Values)
 	}
 	
 	if val != "hello" {
-		t.Errorf("Response.Values['Enter text'] = %v, want %q", val, "hello")
+		t.Errorf("Response.Values[%q] = %v, want %q", fieldName, val, "hello")
 	}
 }
 

@@ -13,5 +13,6 @@
 | Roy | Go Developer | claude-sonnet-4.5 | 🔧 |
 | Rachael | TUI/UX Designer | claude-sonnet-4.5 | ⚛️ |
 | Pris | Tester | claude-sonnet-4.5 | 🧪 |
+| Zhora | UX Testing Gatekeeper | claude-sonnet-4.5 | 🔍 |
 | Scribe | Session Logger | claude-haiku-4.5 | 📋 |
 | Ralph | Work Monitor | — | 🔄 |

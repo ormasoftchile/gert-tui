@@ -15,8 +15,9 @@ var (
 type ChoiceModel struct {
 	stepID  string
 	prompt  string
-	options []string
+	options []session.ChoiceOption
 	sel     int
+	kind    string // "choice" or "decision"
 }
 
 // NewChoiceModel creates a new ChoiceModel from a ChoiceRequestMsg.
@@ -26,6 +27,18 @@ func NewChoiceModel(msg session.ChoiceRequestMsg) ChoiceModel {
 		prompt:  msg.Prompt,
 		options: msg.Options,
 		sel:     0,
+		kind:    "choice",
+	}
+}
+
+// NewDecisionModel creates a new ChoiceModel from a DecisionRequestMsg.
+func NewDecisionModel(msg session.DecisionRequestMsg) ChoiceModel {
+	return ChoiceModel{
+		stepID:  msg.StepID,
+		prompt:  msg.Prompt,
+		options: msg.Routes,
+		sel:     0,
+		kind:    "decision",
 	}
 }
 
@@ -50,14 +63,21 @@ func (m ChoiceModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "tab":
 			m.sel = (m.sel + 1) % len(m.options)
 		case "enter":
+			selected := m.options[m.sel].Value
+			kind := m.kind
+			stepID := m.stepID
+			label := m.options[m.sel].Label
 			return m, func() tea.Msg {
-				return DoneMsg{
-					Response: session.InteractionResponse{
-						Kind:     "choice",
-						StepID:   m.stepID,
-						Selected: []string{m.options[m.sel]},
-					},
+				r := session.InteractionResponse{
+					Kind:   kind,
+					StepID: stepID,
 				}
+				if kind == "decision" {
+					r.Label = label
+				} else {
+					r.Selected = []string{selected}
+				}
+				return DoneMsg{Response: r}
 			}
 		}
 	}
@@ -70,9 +90,9 @@ func (m ChoiceModel) View() string {
 	s += m.prompt + "\n\n"
 	for i, opt := range m.options {
 		if i == m.sel {
-			s += selectedIndicatorStyle.Render("▸ "+opt) + "\n"
+			s += selectedIndicatorStyle.Render("▸ "+opt.Label) + "\n"
 		} else {
-			s += normalIndicatorStyle.Render("  "+opt) + "\n"
+			s += normalIndicatorStyle.Render("  "+opt.Label) + "\n"
 		}
 	}
 	return s

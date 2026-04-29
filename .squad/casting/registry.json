@@ -1,9 +1,10 @@
-{
-  "agents": [
+  {
+    "agents": [
     {"persistent_name": "Deckard", "universe": "blade-runner-1982", "role": "Lead", "created_at": "2026-04-28", "legacy_named": false, "status": "active"},
     {"persistent_name": "Roy", "universe": "blade-runner-1982", "role": "Go Developer", "created_at": "2026-04-28", "legacy_named": false, "status": "active"},
     {"persistent_name": "Rachael", "universe": "blade-runner-1982", "role": "TUI/UX Designer", "created_at": "2026-04-28", "legacy_named": false, "status": "active"},
     {"persistent_name": "Pris", "universe": "blade-runner-1982", "role": "Tester", "created_at": "2026-04-28", "legacy_named": false, "status": "active"},
+    {"persistent_name": "Zhora", "universe": "blade-runner-1982", "role": "UX Testing Gatekeeper", "created_at": "2026-04-29", "legacy_named": false, "status": "active"},
     {"persistent_name": "Scribe", "universe": "_exempt", "role": "Session Logger", "created_at": "2026-04-28", "legacy_named": false, "status": "active"},
     {"persistent_name": "Ralph", "universe": "_exempt", "role": "Work Monitor", "created_at": "2026-04-28", "legacy_named": false, "status": "active"}
   ]
