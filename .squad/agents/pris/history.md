@@ -95,3 +95,47 @@ Key testing priorities (bootstrapped 2026-04-28):
 **Roy blocker impact:** app_test.go cannot complete full event suite until Roy unblocks engine integration in main.go.
 
 **Next:** Roy resolves internal package blocker → Pris completes app_test.go event coverage.
+
+## 2026-04-28: Full Test Suite Execution After Implementation Complete
+
+**Context:** Roy completed the full gert-tui implementation. Ran complete test suite to validate.
+
+**Initial test results (before fixes):**
+- PASS: 6/10 tests (all TUIPromptProvider tests + WindowSizeMsg test)
+- FAIL: 4/10 tests (event handling tests in app_test.go)
+
+**Root cause:** Test bug, not implementation bug
+- Tests were passing raw `engine.Event` to `Update()` method
+- Roy's `Update()` expects messages wrapped in `eventMsg` type (internal type for bubbletea message handling)
+- Type mismatch caused events to fall through to default case (no-op)
+
+**Fix applied:**
+- Added `WrapEvent(engine.Event) eventMsg` helper function in `testing.go`
+- Updated all 4 failing tests to use `WrapEvent()` wrapper
+- Pattern: `app.Update(tui.WrapEvent(evt))` instead of `app.Update(evt)`
+
+**Final test results:**
+- PASS: 11/11 tests (100% pass rate)
+  - cmd/gert-tui: 1 test (embedded runbook FS)
+  - internal/tui: 10 tests (5 TUIApp event handling + 5 TUIPromptProvider)
+- FAIL: 0 tests
+- Binary: gert-tui-bin builds successfully (12M)
+
+**Implementation quality assessment:**
+- Roy's implementation is correct and complete
+- Event handling works as designed (step lifecycle, run lifecycle)
+- Prompt provider channel bridge works correctly
+- No implementation bugs found
+
+**Test patterns validated:**
+1. Window resize updates app dimensions
+2. Step events update step status correctly:
+   - step/started → status "running"
+   - step/completed → status "completed"
+   - step/failed → status "failed"
+3. Run events update run status:
+   - run/failed → status "failed"
+4. Prompt requests sent via channel
+5. Context cancellation propagates
+
+**Next:** Implementation complete and verified. Ready for integration testing with real gert engine.
