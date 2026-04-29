@@ -1,0 +1,29 @@
+apiVersion: v2
+id: network-health-check
+name: Network Health Check
+description: Basic network connectivity diagnostic
+kind: mitigation
+
+flow:
+  - step:
+      id: check-dns
+      type: cli
+      title: Check DNS resolution
+      run: "nslookup github.com"
+
+  - step:
+      id: confirm-dns
+      type: choice
+      prompt: "Did the DNS lookup succeed?"
+      variable: dns_ok
+      options:
+        - label: "Yes, got an IP"
+          value: "true"
+        - label: "No, it failed"
+          value: "false"
+
+  - step:
+      id: check-internet
+      type: cli
+      title: Check internet connectivity
+      run: "ping -c 3 8.8.8.8"
