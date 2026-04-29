@@ -1,66 +1,101 @@
 package tui
 
-import "github.com/ormasoftchile/gert/pkg/engine"
+import (
+tea "github.com/charmbracelet/bubbletea"
+"github.com/ormasoftchile/gert-tui/internal/interaction"
+	"github.com/ormasoftchile/gert-tui/internal/session"
+)
 
 // IsImplemented returns true when the full TUI implementation is complete.
 // Tests will skip if this returns false.
 func IsImplemented() bool {
-	// Roy has implemented the core TUI functionality
-	return true
+// Roy has implemented the core TUI functionality
+return true
 }
 
-// WrapEvent wraps an engine.Event for use in Update() calls during testing.
-func WrapEvent(evt engine.Event) eventMsg {
-	return eventMsg(evt)
+// WrapSessionMsg wraps any session.* message for Update() calls in tests.
+// This is a passthrough for the new architecture.
+func WrapSessionMsg(msg tea.Msg) tea.Msg {
+return msg
 }
 
-// WrapPrompt wraps a PromptRequest for use in Update() calls during testing.
-func WrapPrompt(req PromptRequest) promptMsg {
-	return promptMsg(req)
+// WrapEvent is kept for backward compat but is now a no-op passthrough.
+// Tests should use session messages directly.
+func WrapEvent(msg tea.Msg) tea.Msg {
+return msg
 }
 
-// PromptMsg is an alias for promptMsg to make it accessible in tests
-type PromptMsg = promptMsg
+// WrapPrompt is kept for backward compat but is now a no-op passthrough.
+// Tests should use session messages directly.
+func WrapPrompt(msg tea.Msg) tea.Msg {
+return msg
+}
 
 // Test helpers for TUIApp
-func (m *TUIApp) Width() int                       { return m.width }
-func (m *TUIApp) Height() int                      { return m.height }
+func (m *TUIApp) Width() int  { return m.width }
+func (m *TUIApp) Height() int { return m.height }
+
 func (m *TUIApp) GetStepStatus(stepID string) string {
-	for _, step := range m.steps {
-		if step.ID == stepID {
-			return step.Status
-		}
-	}
-	return ""
+for _, step := range m.steps {
+if step.ID == stepID {
+return step.Status
+}
+}
+return ""
 }
 
 func (m *TUIApp) GetStepOutput(stepID string) []string {
-	// Output is stored globally, not per-step in Roy's implementation
-	// Return the full output buffer
-	return m.output
+// Output is stored globally, not per-step in Roy's implementation
+// Return the full output buffer
+return m.output
 }
 
 func (m *TUIApp) GetRunStatus() string { return m.status }
 
-func (m *TUIApp) HasPendingPrompt() bool { return m.pendingPrompt != nil }
-
 func (m *TUIApp) GetErr() string { return m.err }
 
-func (m *TUIApp) GetPromptSel() int { return m.promptSel }
+// IsSpinning returns true when the spinner is active.
+func (m *TUIApp) IsSpinning() bool { return m.spinning }
 
-func (m *TUIApp) GetPendingPrompt() PromptRequestMsg {
-	if m.pendingPrompt == nil {
-		return PromptRequestMsg{}
-	}
-	// Convert PromptRequest to PromptRequestMsg for tests
-	return PromptRequestMsg{
-		Kind: m.pendingPrompt.Kind,
-	}
+// HasPendingPrompt is kept for backward compat, maps to HasActiveInteraction.
+func (m *TUIApp) HasPendingPrompt() bool {
+return m.activeInteraction != nil
 }
 
-// PromptRequestMsg for test compatibility
-type PromptRequestMsg struct {
-	Kind   string
-	StepID string
-	Prompt string
+// HasActiveInteraction returns true when an interaction is pending.
+func (m *TUIApp) HasActiveInteraction() bool {
+return m.activeInteraction != nil
+}
+
+// GetActiveInteractionKind returns the type name of the active interaction.
+// This inspects the type of the interaction model to determine the kind.
+func (m *TUIApp) GetActiveInteractionKind() string {
+if m.activeInteraction == nil {
+return ""
+}
+// Type switch to identify the interaction model
+switch m.activeInteraction.(type) {
+case interaction.ChoiceModel:
+return "choice"
+case interaction.MultiFieldFormModel:
+return "form"
+case interaction.SingleFieldModel:
+return "form"
+case interaction.AckModel:
+return "ack"
+default:
+return "unknown"
+}
+}
+
+// GetSteps returns all step views (for E2E assertions)
+func (m *TUIApp) GetSteps() []StepView {
+return m.steps
+}
+
+// ForceRespond bypasses interaction model UI and directly responds to the session.
+// Used in E2E tests to auto-answer prompts without simulating keystrokes.
+func (m *TUIApp) ForceRespond(r session.InteractionResponse) {
+m.sess.Respond(r)
+m.activeInteraction = nil
 }

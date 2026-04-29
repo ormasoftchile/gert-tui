@@ -1,0 +1,101 @@
+package session
+
+import (
+	"context"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+// Session is the interface between the engine and the bubbletea TUI.
+// It decouples the engine event loop from bubbletea's Update/View cycle.
+type Session interface {
+	// Start begins the session, launching background goroutines to drain
+	// engine events and translate them into tea.Msg values.
+	Start(ctx context.Context)
+
+	// Msgs returns a channel of bubbletea messages to be handled by Update().
+	// The TUI should subscribe to this channel via tea.Cmd.
+	Msgs() <-chan tea.Msg
+
+	// Respond sends a user response back to the engine for a pending interaction.
+	// This unblocks the engine's prompt provider and allows execution to continue.
+	Respond(r InteractionResponse)
+}
+
+// Typed messages that flow from Session into bubbletea via Msgs().
+// These replace the generic engine.Event and PromptRequest types.
+
+// StepStartedMsg indicates a step has begun execution.
+type StepStartedMsg struct {
+	StepID string
+	Title  string
+	Type   string
+}
+
+// StepOutputMsg carries streaming output from a running step.
+type StepOutputMsg struct {
+	StepID string
+	Text   string
+}
+
+// StepCompletedMsg indicates a step finished successfully.
+type StepCompletedMsg struct {
+	StepID string
+}
+
+// StepFailedMsg indicates a step failed.
+type StepFailedMsg struct {
+	StepID string
+	Reason string
+}
+
+// StepSkippedMsg indicates a step was skipped due to a condition.
+type StepSkippedMsg struct {
+	StepID string
+}
+
+// RunCompletedMsg indicates the entire run finished successfully.
+type RunCompletedMsg struct{}
+
+// RunFailedMsg indicates the entire run failed.
+type RunFailedMsg struct {
+	Reason string
+}
+
+// ChoiceRequestMsg asks the user to select from a list of options.
+type ChoiceRequestMsg struct {
+	StepID  string
+	Prompt  string
+	Options []string
+}
+
+// DecisionRequestMsg asks the user to select a branch route.
+type DecisionRequestMsg struct {
+	StepID  string
+	Prompt  string
+	Routes  []string
+}
+
+// FormField describes one field in a form request.
+type FormField struct {
+	Name     string
+	Label    string
+	Required bool
+	Hint     string
+}
+
+// FormRequestMsg asks the user to fill out a multi-field form.
+type FormRequestMsg struct {
+	StepID string
+	Prompt string
+	Fields []FormField
+}
+
+// InteractionResponse is sent back via Respond() after the user completes an interaction.
+type InteractionResponse struct {
+	Kind     string         // "choice", "decision", "form"
+	StepID   string         // the step that requested the interaction
+	Selected []string       // for choice
+	Label    string         // for decision
+	Values   map[string]any // for form
+}

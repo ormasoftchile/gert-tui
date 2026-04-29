@@ -1,0 +1,236 @@
+package session
+
+import (
+	"context"
+	"io"
+	"sync"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ormasoftchile/gert/pkg/engine"
+	"github.com/ormasoftchile/gert/pkg/input"
+)
+
+// LiveSession is the real implementation of Session.
+// It wraps an engine.RunHandle and PromptBridge to translate engine events
+// and prompts into typed bubbletea messages.
+type LiveSession struct {
+	handle  engine.RunHandle
+	bridge  *PromptBridge
+	msgs    chan tea.Msg
+	pending *PromptRequest
+	mu      sync.Mutex
+}
+
+// NewLiveSession creates a new LiveSession.
+// The bridge must be the same PromptBridge that was passed to the engine
+// as its PromptProvider.
+func NewLiveSession(handle engine.RunHandle, bridge *PromptBridge) *LiveSession {
+	return &LiveSession{
+		handle: handle,
+		bridge: bridge,
+		msgs:   make(chan tea.Msg, 32),
+	}
+}
+
+// Start implements Session.Start.
+// It spawns three goroutines:
+// 1. Event loop: drains handle.Events() and translates to tea.Msg
+// 2. Engine loop: calls handle.Next() repeatedly until completion
+// 3. Prompt loop: drains bridge.Requests() and translates to tea.Msg
+func (s *LiveSession) Start(ctx context.Context) {
+	// Goroutine 1: drain engine events
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case evt, ok := <-s.handle.Events():
+				if !ok {
+					return
+				}
+				msg := s.translateEvent(evt)
+				if msg != nil {
+					s.msgs <- msg
+				}
+			}
+		}
+	}()
+
+	// Goroutine 2: engine Next() loop
+	go func() {
+		for {
+			_, err := s.handle.Next(ctx)
+			if err != nil {
+				// io.EOF means run completed normally
+				if err == io.EOF {
+					// RunCompletedMsg is sent by event loop when it sees run/completed event
+					return
+				}
+				// Context cancelled is expected on shutdown
+				if ctx.Err() != nil {
+					return
+				}
+				// Any other error means run failed
+				s.msgs <- RunFailedMsg{Reason: err.Error()}
+				return
+			}
+		}
+	}()
+
+	// Goroutine 3: prompt bridging
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case req, ok := <-s.bridge.Requests():
+				if !ok {
+					return
+				}
+				s.mu.Lock()
+				s.pending = &req
+				s.mu.Unlock()
+				msg := s.translatePromptRequest(req)
+				s.msgs <- msg
+			}
+		}
+	}()
+}
+
+// Msgs implements Session.Msgs.
+func (s *LiveSession) Msgs() <-chan tea.Msg {
+	return s.msgs
+}
+
+// Respond implements Session.Respond.
+// It takes the user's response and sends it back through the pending
+// PromptRequest's response channel, unblocking the engine.
+func (s *LiveSession) Respond(r InteractionResponse) {
+	s.mu.Lock()
+	pending := s.pending
+	s.pending = nil
+	s.mu.Unlock()
+
+	if pending == nil {
+		return
+	}
+
+	switch r.Kind {
+	case "choice":
+		resp := &input.ChoiceResponse{
+			Selected: r.Selected,
+		}
+		pending.Response <- resp
+
+	case "decision":
+		resp := &input.DecisionResponse{
+			Label: r.Label,
+		}
+		pending.Response <- resp
+
+	case "form":
+		resp := &input.FormResponse{
+			Values: r.Values,
+		}
+		pending.Response <- resp
+	}
+}
+
+// translateEvent converts an engine.Event into a typed tea.Msg.
+func (s *LiveSession) translateEvent(evt engine.Event) tea.Msg {
+	switch evt.Kind {
+	case "step/started":
+		stepID, _ := evt.Payload["step_id"].(string)
+		title, _ := evt.Payload["title"].(string)
+		stepType, _ := evt.Payload["type"].(string)
+		return StepStartedMsg{
+			StepID: stepID,
+			Title:  title,
+			Type:   stepType,
+		}
+
+	case "step/output":
+		stepID, _ := evt.Payload["step_id"].(string)
+		text, _ := evt.Payload["output"].(string)
+		return StepOutputMsg{
+			StepID: stepID,
+			Text:   text,
+		}
+
+	case "step/completed":
+		stepID, _ := evt.Payload["step_id"].(string)
+		return StepCompletedMsg{StepID: stepID}
+
+	case "step/failed":
+		stepID, _ := evt.Payload["step_id"].(string)
+		reason, _ := evt.Payload["error"].(string)
+		return StepFailedMsg{
+			StepID: stepID,
+			Reason: reason,
+		}
+
+	case "step/skipped":
+		stepID, _ := evt.Payload["step_id"].(string)
+		return StepSkippedMsg{StepID: stepID}
+
+	case "run/completed":
+		return RunCompletedMsg{}
+
+	case "run/failed":
+		reason, _ := evt.Payload["error"].(string)
+		return RunFailedMsg{Reason: reason}
+
+	default:
+		// Unknown event kind, ignore
+		return nil
+	}
+}
+
+// translatePromptRequest converts a PromptRequest into a typed tea.Msg.
+func (s *LiveSession) translatePromptRequest(req PromptRequest) tea.Msg {
+	switch req.Kind {
+	case "choice":
+		choiceReq := req.Payload.(input.ChoiceRequest)
+		options := make([]string, len(choiceReq.Options))
+		for i, opt := range choiceReq.Options {
+			options[i] = opt.Label
+		}
+		return ChoiceRequestMsg{
+			StepID:  choiceReq.StepID,
+			Prompt:  choiceReq.Prompt,
+			Options: options,
+		}
+
+	case "decision":
+		decisionReq := req.Payload.(input.DecisionRequest)
+		routes := make([]string, len(decisionReq.Routes))
+		for i, route := range decisionReq.Routes {
+			routes[i] = route.Label
+		}
+		return DecisionRequestMsg{
+			StepID:  decisionReq.StepID,
+			Prompt:  decisionReq.Prompt,
+			Routes:  routes,
+		}
+
+	case "form":
+		formReq := req.Payload.(input.FormRequest)
+		fields := make([]FormField, len(formReq.Fields))
+		for i, f := range formReq.Fields {
+			fields[i] = FormField{
+				Name:     f.Name,
+				Label:    f.Label,
+				Required: f.Required,
+				Hint:     f.Hint,
+			}
+		}
+		return FormRequestMsg{
+			StepID: formReq.StepID,
+			Prompt: formReq.Prompt,
+			Fields: fields,
+		}
+
+	default:
+		return nil
+	}
+}

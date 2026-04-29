@@ -13,6 +13,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/ormasoftchile/gert/pkg/run"
 
+	"github.com/ormasoftchile/gert-tui/internal/session"
 	"github.com/ormasoftchile/gert-tui/internal/tui"
 )
 
@@ -62,8 +63,8 @@ func main() {
 		os.Exit(1)
 	}
 
-	// 1. Create the TUI prompt provider (implements input.PromptProvider)
-	promptProvider := tui.NewTUIPromptProvider()
+	// 1. Create the prompt bridge (implements input.PromptProvider)
+	bridge := session.NewPromptBridge()
 
 	// 2. Start gert engine via pkg/run
 	handle, err := run.Start(ctx, run.Config{
@@ -71,25 +72,19 @@ func main() {
 		RunbookFS:      embeddedFS,
 		RunbookName:    embeddedName,
 		Client:         "tui",
-		PromptProvider: promptProvider,
+		PromptProvider: bridge,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error loading runbook: %v\n", err)
 		os.Exit(1)
 	}
 
-	// 3. Create TUI app
-	app := tui.NewTUIApp(handle, *runbookName, promptProvider.Requests())
+	// 3. Create a LiveSession that wraps the handle and bridge
+	sess := session.NewLiveSession(handle, bridge)
+	sess.Start(ctx)
 
-	// 4. Run engine.Next() loop in background goroutine
-	go func() {
-		for {
-			_, err := handle.Next(ctx)
-			if err != nil {
-				break // EOF = normal completion; any other error = failure
-			}
-		}
-	}()
+	// 4. Create TUI app with the session
+	app := tui.NewTUIApp(sess, *runbookName)
 
 	// 5. Start bubbletea (owns the main goroutine)
 	p := tea.NewProgram(app, tea.WithAltScreen())

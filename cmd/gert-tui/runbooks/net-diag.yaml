@@ -46,7 +46,7 @@ flow:
       id: branch-diagnostics
       type: branch
       branches:
-        - condition: "vars.all_passed == 'dns_fail'"
+        - condition: "all_passed == 'dns_fail'"
           label: "DNS Troubleshooting"
           steps:
             - step:
@@ -79,7 +79,7 @@ flow:
                     required: true
                     multiline: true
 
-        - condition: "vars.all_passed == 'routing_fail'"
+        - condition: "all_passed == 'routing_fail'"
           label: "Routing Diagnostics"
           steps:
             - step:
@@ -110,7 +110,7 @@ flow:
                     label: "Default gateway configuration"
                     required: true
 
-        - condition: "vars.all_passed == 'tls_fail'"
+        - condition: "all_passed == 'tls_fail'"
           label: "TLS/Proxy Diagnostics"
           steps:
             - step:
@@ -137,7 +137,7 @@ flow:
                     multiline: true
                     hint: "HTTP_PROXY, HTTPS_PROXY, NO_PROXY if set"
 
-        - condition: "vars.all_passed == 'all_pass'"
+        - condition: "all_passed == 'all_pass'"
           label: "Network Health Certification"
           steps:
             - step:

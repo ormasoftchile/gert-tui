@@ -3,7 +3,7 @@ VERSION  := $(shell git describe --tags --always --dirty 2>/dev/null || echo "de
 LDFLAGS  := -ldflags "-X main.Version=$(VERSION) -s -w"
 OUTDIR   := dist
 
-.PHONY: all build clean dist darwin-arm64 darwin-amd64 linux-amd64 linux-arm64 test vet
+.PHONY: all build clean dist darwin-arm64 darwin-amd64 linux-amd64 linux-arm64 test vet test-e2e
 
 all: build
 
@@ -41,3 +41,6 @@ test:
 
 vet:
 	go vet ./...
+
+test-e2e: build
+	cd tui-tests && npm test

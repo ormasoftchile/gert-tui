@@ -1,121 +1,79 @@
+// Phase 3 Gate Tests — Session-Based TUIApp
+
 package tui_test
 
 import (
 	"context"
-	"io"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ormasoftchile/gert-tui/internal/interaction"
+	"github.com/ormasoftchile/gert-tui/internal/session"
 	"github.com/ormasoftchile/gert-tui/internal/tui"
-	"github.com/ormasoftchile/gert/pkg/engine"
-	"github.com/ormasoftchile/gert/pkg/input"
 )
 
-// fakeHandle is a minimal engine.RunHandle for tests.
-type fakeHandle struct {
-	state  engine.RunState
-	events chan engine.Event
-}
-
-func (f *fakeHandle) State() engine.RunState     { return f.state }
-func (f *fakeHandle) Events() <-chan engine.Event { return f.events }
-func (f *fakeHandle) Next(_ context.Context) (*engine.StepResult, error) {
-	return nil, io.EOF
-}
-func (f *fakeHandle) Cancel(_ context.Context, _ string) error { return nil }
-func (f *fakeHandle) Approve(_ context.Context, _ engine.ApprovalDecision) error {
-	return nil
-}
-func (f *fakeHandle) SubmitEvidence(_ context.Context, _ string, _ map[string]*engine.EvidenceValue) error {
-	return nil
-}
-
-// newTestApp builds a *TUIApp with the given step IDs and a 120×40 window.
-func newTestApp(stepIDs ...string) *tui.TUIApp {
-	steps := make([]engine.ResolvedStep, len(stepIDs))
-	for i, id := range stepIDs {
-		steps[i] = engine.ResolvedStep{ID: id, Depth: 0}
-	}
-	plan := &engine.ExecutionPlan{Steps: steps}
-	h := &fakeHandle{
-		state:  engine.RunState{Plan: plan},
-		events: make(chan engine.Event, 10),
-	}
-	app := tui.NewTUIApp(h, "test-runbook", make(chan tui.PromptRequest, 1))
+// newTestApp creates a TUIApp with a scripted FakeSession
+func newTestAppWithSession(script *session.Script) *tui.TUIApp {
+	fake := session.NewFakeSession(script)
+	app := tui.NewTUIApp(fake, "test-runbook")
+	// Size it
 	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	return m.(*tui.TUIApp)
 }
 
-// updateApp is a helper that calls Update and casts back to *TUIApp.
-func updateApp(app *tui.TUIApp, msg tea.Msg) (*tui.TUIApp, tea.Cmd) {
+// sendMsg sends a message directly to Update()
+func sendMsg(app *tui.TUIApp, msg tea.Msg) (*tui.TUIApp, tea.Cmd) {
 	m, cmd := app.Update(msg)
 	return m.(*tui.TUIApp), cmd
 }
 
-func TestUpdate_WindowSizeMsg(t *testing.T) {
-	app := newTestApp()
-	if app.Width() != 120 {
-		t.Errorf("want width=120, got %d", app.Width())
-	}
-	if app.Height() != 40 {
-		t.Errorf("want height=40, got %d", app.Height())
-	}
-}
-
-func TestUpdate_StepStartedEvent(t *testing.T) {
-	app := newTestApp("step1")
-	app, _ = updateApp(app, tui.WrapEvent(engine.Event{
-		Kind:    "step/started",
-		Payload: map[string]any{"step_id": "step1"},
-	}))
+// Test 1: StepListUpdatesOnStarted
+func TestApp_StepListUpdatesOnStarted(t *testing.T) {
+	script := session.NewScript().
+		EmitStepStarted("step1", "Step 1", "cli")
+	
+	app := newTestAppWithSession(script)
+	
+	// Send StepStartedMsg directly
+	app, _ = sendMsg(app, session.StepStartedMsg{StepID: "step1", Title: "Step 1", Type: "cli"})
+	
 	if got := app.GetStepStatus("step1"); got != "running" {
-		t.Errorf("want step status=running, got %q", got)
+		t.Errorf("want step1 status=running, got %q", got)
 	}
 }
 
-func TestUpdate_StepCompletedEvent(t *testing.T) {
-	app := newTestApp("step1")
-	app, _ = updateApp(app, tui.WrapEvent(engine.Event{
-		Kind:    "step/completed",
-		Payload: map[string]any{"step_id": "step1"},
-	}))
+// Test 2: StepListUpdatesOnCompleted
+func TestApp_StepListUpdatesOnCompleted(t *testing.T) {
+	script := session.NewScript().
+		EmitStepStarted("step1", "Step 1", "cli").
+		EmitStepCompleted("step1")
+	
+	app := newTestAppWithSession(script)
+	
+	// First send StepStartedMsg to add the step
+	app, _ = sendMsg(app, session.StepStartedMsg{StepID: "step1", Title: "Step 1", Type: "cli"})
+	
+	// Then send StepCompletedMsg
+	app, _ = sendMsg(app, session.StepCompletedMsg{StepID: "step1"})
+	
 	if got := app.GetStepStatus("step1"); got != "completed" {
-		t.Errorf("want step status=completed, got %q", got)
+		t.Errorf("want step1 status=completed, got %q", got)
 	}
 }
 
-func TestUpdate_StepFailedEvent(t *testing.T) {
-	app := newTestApp("step1")
-	app, _ = updateApp(app, tui.WrapEvent(engine.Event{
-		Kind:    "step/failed",
-		Payload: map[string]any{"step_id": "step1", "error": "timeout"},
-	}))
-	if got := app.GetStepStatus("step1"); got != "failed" {
-		t.Errorf("want step status=failed, got %q", got)
-	}
-	if got := app.GetErr(); got != "timeout" {
-		t.Errorf("want err=timeout, got %q", got)
-	}
-}
-
-func TestUpdate_StepSkippedEvent(t *testing.T) {
-	app := newTestApp("step1")
-	app, _ = updateApp(app, tui.WrapEvent(engine.Event{
-		Kind:    "step/skipped",
-		Payload: map[string]any{"step_id": "step1"},
-	}))
-	if got := app.GetStepStatus("step1"); got != "skipped" {
-		t.Errorf("want step status=skipped, got %q", got)
-	}
-}
-
-func TestUpdate_StepOutputEvent(t *testing.T) {
-	app := newTestApp("step1")
-	app, _ = updateApp(app, tui.WrapEvent(engine.Event{
-		Kind:    "step/output",
-		Payload: map[string]any{"step_id": "step1", "output": "hello world"},
-	}))
+// Test 3: OutputAppendsOnOutput
+func TestApp_OutputAppendsOnOutput(t *testing.T) {
+	script := session.NewScript().
+		EmitStepStarted("step1", "Step 1", "cli").
+		EmitStepOutput("step1", "hello world")
+	
+	app := newTestAppWithSession(script)
+	
+	// Send StepOutputMsg directly
+	app, _ = sendMsg(app, session.StepOutputMsg{StepID: "step1", Text: "hello world"})
+	
 	output := app.GetStepOutput("step1")
 	found := false
 	for _, line := range output {
@@ -129,37 +87,337 @@ func TestUpdate_StepOutputEvent(t *testing.T) {
 	}
 }
 
-func TestUpdate_RunCompletedEvent(t *testing.T) {
-	app := newTestApp("step1")
-	app, cmd := updateApp(app, tui.WrapEvent(engine.Event{
-		Kind:    "run/completed",
-		Payload: map[string]any{},
-	}))
+// Test 4: ShowsChoiceModelWhenPrompted
+func TestApp_ShowsChoiceModelWhenPrompted(t *testing.T) {
+	script := session.NewScript().
+		AskChoice("step1", "Choose an option", []string{"a", "b"})
+	
+	app := newTestAppWithSession(script)
+	
+	// Send ChoiceRequestMsg directly
+	app, _ = sendMsg(app, session.ChoiceRequestMsg{
+		StepID:  "step1",
+		Prompt:  "Choose an option",
+		Options: []string{"a", "b"},
+	})
+	
+	if !app.HasActiveInteraction() {
+		t.Error("expected HasActiveInteraction() == true after ChoiceRequestMsg")
+	}
+	
+	if got := app.GetActiveInteractionKind(); got != "choice" {
+		t.Errorf("want interaction kind=choice, got %q", got)
+	}
+}
+
+// Test 5: ShowsFormModelWhenPrompted
+func TestApp_ShowsFormModelWhenPrompted(t *testing.T) {
+	script := session.NewScript().
+		AskForm("step1", "Fill the form", []session.FormField{
+			{Name: "f1", Label: "Field 1", Required: true},
+			{Name: "f2", Label: "Field 2", Required: false},
+		})
+	
+	app := newTestAppWithSession(script)
+	
+	// Send FormRequestMsg directly (2 fields → MultiFieldFormModel)
+	app, _ = sendMsg(app, session.FormRequestMsg{
+		StepID: "step1",
+		Prompt: "Fill the form",
+		Fields: []session.FormField{
+			{Name: "f1", Label: "Field 1", Required: true},
+			{Name: "f2", Label: "Field 2", Required: false},
+		},
+	})
+	
+	if !app.HasActiveInteraction() {
+		t.Error("expected HasActiveInteraction() == true after FormRequestMsg")
+	}
+	
+	if got := app.GetActiveInteractionKind(); got != "form" {
+		t.Errorf("want interaction kind=form, got %q", got)
+	}
+}
+
+// Test 6: SubmittingInteractionRespondsToSession
+func TestApp_SubmittingInteractionRespondsToSession(t *testing.T) {
+	script := session.NewScript().
+		AskChoice("step1", "Choose", []string{"option1", "option2"})
+	
+	fake := session.NewFakeSession(script)
+	app := tui.NewTUIApp(fake, "test-runbook")
+	fake.Start(context.Background())
+	
+	// Size the window
+	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	app = m.(*tui.TUIApp)
+	
+	// Send ChoiceRequestMsg
+	app, _ = sendMsg(app, session.ChoiceRequestMsg{
+		StepID:  "step1",
+		Prompt:  "Choose",
+		Options: []string{"option1", "option2"},
+	})
+	
+	if !app.HasActiveInteraction() {
+		t.Fatal("expected active interaction after ChoiceRequestMsg")
+	}
+	
+	// Press Down to select second option
+	m2, _ := app.Update(tea.KeyMsg{Type: tea.KeyDown})
+	app = m2.(*tui.TUIApp)
+	
+	// Press Enter to submit
+	m3, cmd := app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	app = m3.(*tui.TUIApp)
+	
+	// The Enter produces a DoneMsg — send it back to the app
+	if cmd != nil {
+		doneMsg := cmd()
+		if dm, ok := doneMsg.(interaction.DoneMsg); ok {
+			m4, _ := app.Update(dm)
+			app = m4.(*tui.TUIApp)
+		}
+	}
+	
+	// FakeSession should have recorded the choice response
+	responses := fake.Responses()
+	if len(responses) == 0 {
+		t.Fatal("expected choice response to be recorded in FakeSession")
+	}
+	if responses[0].Kind != "choice" {
+		t.Errorf("want response kind=choice, got %q", responses[0].Kind)
+	}
+	
+	// After submit, activeInteraction should be nil
+	if app.HasActiveInteraction() {
+		t.Error("expected no active interaction after submit")
+	}
+}
+
+// Test 7: RunCompletedIssuesQuit
+func TestApp_RunCompletedIssuesQuit(t *testing.T) {
+	script := session.NewScript().
+		EmitRunCompleted()
+	
+	app := newTestAppWithSession(script)
+	
+	// Send RunCompletedMsg
+	app, cmd := sendMsg(app, session.RunCompletedMsg{})
+	
 	if got := app.GetRunStatus(); got != "completed" {
 		t.Errorf("want run status=completed, got %q", got)
 	}
+	
 	if cmd == nil {
-		t.Error("want tea.Quit cmd, got nil")
+		t.Fatal("expected a cmd after RunCompletedMsg, got nil")
 	}
-	if _, ok := cmd().(tea.QuitMsg); !ok {
-		t.Error("expected cmd() to return tea.QuitMsg")
+	
+	// The cmd should return tea.QuitMsg
+	msg := cmd()
+	if _, ok := msg.(tea.QuitMsg); !ok {
+		t.Errorf("expected tea.QuitMsg, got %T", msg)
 	}
 }
 
-func TestUpdate_RunFailedEvent(t *testing.T) {
-	app := newTestApp("step1")
-	app, _ = updateApp(app, tui.WrapEvent(engine.Event{
-		Kind:    "run/failed",
-		Payload: map[string]any{},
-	}))
+// Test 8: RunFailedShowsErrorBanner
+func TestApp_RunFailedShowsErrorBanner(t *testing.T) {
+	script := session.NewScript().
+		EmitRunFailed("network error")
+	
+	app := newTestAppWithSession(script)
+	
+	// Send RunFailedMsg
+	app, _ = sendMsg(app, session.RunFailedMsg{Reason: "network error"})
+	
 	if got := app.GetRunStatus(); got != "failed" {
 		t.Errorf("want run status=failed, got %q", got)
 	}
+	
+	if got := app.GetErr(); got != "network error" {
+		t.Errorf("want err=network error, got %q", got)
+	}
 }
 
-func TestUpdate_QKey_NoPrompt(t *testing.T) {
-	app := newTestApp()
-	_, cmd := updateApp(app, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
+// Test 9: FullDnsFailFlow — THE BIG ONE
+func TestApp_FullDnsFailFlow(t *testing.T) {
+	// Build a scripted session representing the dns_fail path
+	script := session.NewScript().
+		EmitStepStarted("net-check", "Network Check", "cli").
+		EmitStepOutput("net-check", "checking network...").
+		EmitStepCompleted("net-check").
+		AskChoice("route-decision", "Select test scenario", []string{"all_pass", "dns_fail", "routing_fail", "tls_fail"}).
+		EmitStepStarted("branch-diagnostics", "Branch Diagnostics", "branch").
+		AskForm("dns-evidence", "Collect DNS Evidence", []session.FormField{
+			{Name: "dns_config", Label: "DNS Config", Required: true},
+			{Name: "alt_dns_result", Label: "Alt DNS Result", Required: false},
+		}).
+		EmitStepCompleted("branch-diagnostics").
+		EmitRunCompleted()
+
+	fake := session.NewFakeSession(script)
+	app := tui.NewTUIApp(fake, "net-diag")
+	fake.Start(context.Background())
+
+	// Size the window
+	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	app = m.(*tui.TUIApp)
+
+	// Helper: drain messages from fake session until an interaction appears or timeout
+	drainUntilInteraction := func(app *tui.TUIApp) *tui.TUIApp {
+		for i := 0; i < 20; i++ {
+			select {
+			case msg := <-fake.Msgs():
+				m, _ := app.Update(msg)
+				app = m.(*tui.TUIApp)
+				if app.HasActiveInteraction() {
+					return app
+				}
+			case <-time.After(10 * time.Millisecond):
+				// Give goroutine time to send messages
+				if app.HasActiveInteraction() {
+					return app
+				}
+			}
+		}
+		return app
+	}
+
+	// Step 1: drain until choice interaction appears
+	app = drainUntilInteraction(app)
+	
+	// At this point, net-check should be completed
+	if got := app.GetStepStatus("net-check"); got != "completed" {
+		t.Errorf("want net-check=completed, got %q", got)
+	}
+	
+	// Choice interaction should be active
+	if !app.HasActiveInteraction() {
+		t.Fatal("expected choice interaction after route-decision")
+	}
+	if got := app.GetActiveInteractionKind(); got != "choice" {
+		t.Errorf("want choice interaction, got %q", got)
+	}
+
+	// Step 2: user selects "dns_fail" (index 1) — press Down then Enter
+	m2, _ := app.Update(tea.KeyMsg{Type: tea.KeyDown})
+	app = m2.(*tui.TUIApp)
+	m3, cmd := app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	app = m3.(*tui.TUIApp)
+
+	// The Enter produces a DoneMsg — send it back to the app
+	if cmd != nil {
+		doneMsg := cmd()
+		if dm, ok := doneMsg.(interaction.DoneMsg); ok {
+			m4, _ := app.Update(dm)
+			app = m4.(*tui.TUIApp)
+		}
+	}
+
+	// FakeSession should have recorded the choice response
+	responses := fake.Responses()
+	if len(responses) == 0 {
+		t.Fatal("expected choice response to be recorded")
+	}
+	if responses[0].Kind != "choice" {
+		t.Errorf("want response kind=choice, got %q", responses[0].Kind)
+	}
+
+	// Step 3: drain until form interaction appears
+	app = drainUntilInteraction(app)
+	if !app.HasActiveInteraction() {
+		t.Fatal("expected form interaction after dns-evidence")
+	}
+	if got := app.GetActiveInteractionKind(); got != "form" {
+		t.Errorf("want form interaction, got %q", got)
+	}
+
+	// Step 4: fill the form — type "8.8.8.8" in field 0
+	for _, ch := range "8.8.8.8" {
+		m5, _ := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{ch}})
+		app = m5.(*tui.TUIApp)
+	}
+	// Tab to field 1
+	m6, _ := app.Update(tea.KeyMsg{Type: tea.KeyTab})
+	app = m6.(*tui.TUIApp)
+	// Type "ok" in field 1
+	for _, ch := range "ok" {
+		m7, _ := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{ch}})
+		app = m7.(*tui.TUIApp)
+	}
+	// Enter to submit
+	m8, cmd2 := app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	app = m8.(*tui.TUIApp)
+	if cmd2 != nil {
+		doneMsg2 := cmd2()
+		if dm, ok := doneMsg2.(interaction.DoneMsg); ok {
+			m9, _ := app.Update(dm)
+			app = m9.(*tui.TUIApp)
+		}
+	}
+
+	// FakeSession should have recorded form response
+	responses = fake.Responses()
+	if len(responses) < 2 {
+		t.Fatalf("expected 2 responses (choice + form), got %d", len(responses))
+	}
+	formResp := responses[1]
+	if formResp.Kind != "form" {
+		t.Errorf("want form response, got %q", formResp.Kind)
+	}
+	if formResp.Values["dns_config"] != "8.8.8.8" {
+		t.Errorf("want dns_config=8.8.8.8, got %v", formResp.Values["dns_config"])
+	}
+
+	// Step 5: Drain remaining messages (branch-diagnostics completed, run completed)
+	app = drainUntilInteraction(app) // This will return when no more interactions
+	
+	// The run should be completed now
+	if got := app.GetRunStatus(); got != "completed" {
+		t.Errorf("want final status=completed, got %q", got)
+	}
+}
+
+// Keep valid tests from old files
+
+// TestView_TerminalTooSmall — from view_test.go
+func TestView_TerminalTooSmall(t *testing.T) {
+	script := session.NewScript()
+	app := newTestAppWithSession(script)
+	app, _ = sendMsg(app, tea.WindowSizeMsg{Width: 79, Height: 24})
+	view := app.View()
+	if !strings.Contains(view, "Terminal too small") {
+		t.Errorf("expected 'Terminal too small' in view for 79x24 terminal, got:\n%s", view)
+	}
+}
+
+// TestView_NormalSize_NoTooSmallMessage — from view_test.go
+func TestView_NormalSize_NoTooSmallMessage(t *testing.T) {
+	script := session.NewScript()
+	app := newTestAppWithSession(script)
+	view := app.View()
+	if strings.Contains(view, "Terminal too small") {
+		t.Errorf("did not expect 'Terminal too small' for 120x40 terminal, got:\n%s", view)
+	}
+}
+
+// TestUpdate_WindowSizeMsg — from old app_test.go (adapted)
+func TestUpdate_WindowSizeMsg(t *testing.T) {
+	script := session.NewScript()
+	app := newTestAppWithSession(script)
+	if app.Width() != 120 {
+		t.Errorf("want width=120, got %d", app.Width())
+	}
+	if app.Height() != 40 {
+		t.Errorf("want height=40, got %d", app.Height())
+	}
+}
+
+// TestUpdate_QKey_NoInteraction — from old app_test.go (adapted)
+func TestUpdate_QKey_NoInteraction(t *testing.T) {
+	script := session.NewScript()
+	app := newTestAppWithSession(script)
+	_, cmd := sendMsg(app, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
 	if cmd == nil {
 		t.Error("want quit cmd after pressing q, got nil")
 	}
@@ -168,9 +426,11 @@ func TestUpdate_QKey_NoPrompt(t *testing.T) {
 	}
 }
 
-func TestUpdate_CtrlC_NoPrompt(t *testing.T) {
-	app := newTestApp()
-	_, cmd := updateApp(app, tea.KeyMsg{Type: tea.KeyCtrlC})
+// TestUpdate_CtrlC_NoInteraction — from old app_test.go (adapted)
+func TestUpdate_CtrlC_NoInteraction(t *testing.T) {
+	script := session.NewScript()
+	app := newTestAppWithSession(script)
+	_, cmd := sendMsg(app, tea.KeyMsg{Type: tea.KeyCtrlC})
 	if cmd == nil {
 		t.Error("want quit cmd after ctrl+c, got nil")
 	}
@@ -179,65 +439,73 @@ func TestUpdate_CtrlC_NoPrompt(t *testing.T) {
 	}
 }
 
-func TestUpdate_PromptDownKeyIncreasesSel(t *testing.T) {
-	app := newTestApp("step1")
-	pr := tui.PromptRequest{
-		Kind: "choice",
-		Payload: input.ChoiceRequest{
-			Options: []input.Option{
-				{Label: "Option A", Value: "a"},
-				{Label: "Option B", Value: "b"},
-			},
-		},
-		Response: make(chan interface{}, 1),
-		Err:      make(chan error, 1),
-	}
-	app, _ = updateApp(app, tui.WrapPrompt(pr))
-	if !app.HasPendingPrompt() {
-		t.Fatal("expected a pending prompt after WrapPrompt")
-	}
-	initialSel := app.GetPromptSel()
+// Phase 4 Gate Tests — Spinner and Step Metadata
 
-	app, _ = updateApp(app, tea.KeyMsg{Type: tea.KeyDown})
-	if app.GetPromptSel() <= initialSel {
-		t.Errorf("expected promptSel > %d after down key, got %d", initialSel, app.GetPromptSel())
+// Test 1: StepStartedMsg carries Title metadata from session layer
+func TestSession_StepStartedMsg_CarriesTitle(t *testing.T) {
+	script := session.NewScript().
+		EmitStepStarted("check-dns", "Check DNS", "cli").
+		EmitRunCompleted()
+	fake := session.NewFakeSession(script)
+	fake.Start(context.Background())
+
+	msg := <-fake.Msgs()
+	started, ok := msg.(session.StepStartedMsg)
+	if !ok {
+		t.Fatalf("expected StepStartedMsg, got %T", msg)
+	}
+	if started.Title != "Check DNS" {
+		t.Errorf("want Title='Check DNS', got %q", started.Title)
+	}
+	if started.Type != "cli" {
+		t.Errorf("want Type='cli', got %q", started.Type)
 	}
 }
 
-func TestUpdate_PromptEnterClearsPrompt(t *testing.T) {
-	app := newTestApp("step1")
-	respCh := make(chan interface{}, 1)
-	pr := tui.PromptRequest{
-		Kind: "choice",
-		Payload: input.ChoiceRequest{
-			Options: []input.Option{
-				{Label: "Option A", Value: "a"},
-				{Label: "Option B", Value: "b"},
-			},
-		},
-		Response: respCh,
-		Err:      make(chan error, 1),
-	}
-	app, _ = updateApp(app, tui.WrapPrompt(pr))
-	if !app.HasPendingPrompt() {
-		t.Fatal("expected pending prompt")
-	}
+// Test 2: Spinner becomes active when step starts
+func TestApp_SpinnerActiveWhileStepRunning(t *testing.T) {
+	fake := session.NewFakeSession(session.NewScript())
+	app := tui.NewTUIApp(fake, "test")
+	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	app = m.(*tui.TUIApp)
 
-	app, _ = updateApp(app, tea.KeyMsg{Type: tea.KeyEnter})
-	if app.HasPendingPrompt() {
-		t.Error("expected no pending prompt after enter")
-	}
-
-	select {
-	case resp := <-respCh:
-		cr, ok := resp.(*input.ChoiceResponse)
-		if !ok {
-			t.Fatalf("expected *input.ChoiceResponse, got %T", resp)
-		}
-		if len(cr.Selected) == 0 {
-			t.Error("expected at least one selected option in response")
-		}
-	default:
-		t.Error("expected response to be sent to channel after enter")
+	app, _ = sendMsg(app, session.StepStartedMsg{StepID: "step1", Title: "Step 1", Type: "cli"})
+	if !app.IsSpinning() {
+		t.Error("expected spinner active when step is running")
 	}
 }
+
+// Test 3: Spinner clears when step completes
+func TestApp_SpinnerClearsOnStepCompleted(t *testing.T) {
+	fake := session.NewFakeSession(session.NewScript())
+	app := tui.NewTUIApp(fake, "test")
+	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	app = m.(*tui.TUIApp)
+
+	app, _ = sendMsg(app, session.StepStartedMsg{StepID: "step1", Title: "Step 1", Type: "cli"})
+	app, _ = sendMsg(app, session.StepCompletedMsg{StepID: "step1"})
+	if app.IsSpinning() {
+		t.Error("expected spinner inactive after step completed")
+	}
+}
+
+// Test 4: View shows step title in step list
+func TestView_StepTitleShownInStepList(t *testing.T) {
+	fake := session.NewFakeSession(session.NewScript())
+	app := tui.NewTUIApp(fake, "test")
+	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	app = m.(*tui.TUIApp)
+
+	// Send a step with a meaningful title
+	app, _ = sendMsg(app, session.StepStartedMsg{
+		StepID: "check-dns",
+		Title:  "Check DNS Resolution",
+		Type:   "cli",
+	})
+
+	view := app.View()
+	if !strings.Contains(view, "Check DNS Resolution") {
+		t.Errorf("expected step title in view, got:\n%s", view)
+	}
+}
+

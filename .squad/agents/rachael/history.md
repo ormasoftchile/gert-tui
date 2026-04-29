@@ -62,3 +62,23 @@ Key UX decisions (bootstrapped 2026-04-28):
 - `.squad/log/2026-04-29T03:42:30Z-tui-test-complete.md` — session summary
 - `.squad/orchestration-log/2026-04-29T03:42:30Z-rachael-tui-test.md` — spec scaffolding work
 - `.squad/decisions/` — Layer 6 testing decision merged
+
+## 2026-04-29: Prompt Interaction Redesign (Bug Fix for Cristian)
+
+**Problem:** `View()` renders a full-screen `lipgloss.Place` modal when `pendingPrompt != nil`, hiding the output panel. User cannot see CLI results while answering a choice prompt.
+
+**Decision:** Option A — inline bottom prompt panel.
+
+**Design:**
+- When prompt is active: status bar is hidden; a full-width prompt panel appears at the bottom
+- Output panel and step list remain fully visible (top portion)
+- Output panel height shrinks: from `height-2` to `height-promptPanelHeight`
+- `promptPanelHeight` = 6 + N (N = number of options or form-field lines)
+- At 80x24 with 4 options: output gets 14 lines (was 22) — acceptable
+- Floor rule: output panel never below 8 lines; truncate options with scroll indicator
+
+**Why not Option B/C:** Both split output *horizontally*, reducing output width to ~55 chars on 80-col terminal — too narrow for `ping`/`nslookup` output.
+
+**Implementation spec:** `.squad/tmp/rachael-prompt-redesign.md`
+**Decision record:** `.squad/decisions/inbox/rachael-prompt-ux-decision.md`
+**Handoff:** Roy — see spec §7 for exact `View()`, `renderLayoutWithPrompt()`, `renderPromptPanel()`, `promptPanelHeight()` changes.

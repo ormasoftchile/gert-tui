@@ -1,3 +1,7 @@
 dist/gert-tui-*
 /gert-tui
 /tmp/gert-tui
+tui-tests/node_modules/
+tui-tests/tui-traces/
+tui-tests/dist/
+tui-tests/
