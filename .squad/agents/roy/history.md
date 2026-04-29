@@ -69,4 +69,44 @@ Key decisions (bootstrapped 2026-04-28):
 - Start engine, get RunHandle, pass to TUIApp
 - Run engine.Next() loop in goroutine
 - Launch bubbletea program with TUIApp
-→ All blocked pending gert internal package access resolution
+- All blocked pending gert internal package access resolution
+
+## 2026-04-29: Session Complete — Scaffolding Done, Blockers Identified
+
+**Outcome:** Full Go module scaffolding complete. Clean build. Two blockers identified for team.
+
+**Work completed (2026-04-29T01:00:25Z):**
+- Module `github.com/ormasoftchile/gert-tui` initialized with replace directive to gert
+- All TUI components implemented: TUIApp, TUIPromptProvider, Catppuccin Mocha styles
+- Example runbook (3-step network diagnostic)
+- Clean build verification: `go build ./...` ✓ | `go vet ./...` ✓
+- Scaffolding logs written to `.squad/orchestration-log/`, `.squad/log/`
+
+**Architecture validated:**
+- Channel bridge pattern: synchronous gert engine ↔ async bubbletea via channels
+- Goroutine ownership: Engine in goroutine, main thread blocks on tea.NewProgram().Run()
+- Interface contracts learned: RunHandle.Next(), Events() channel, PromptProvider context cancellation
+
+**Blockers identified:**
+1. **go:embed pattern limitation** (DECIDED)
+   - Cannot embed from `../../runbooks` when .go file in internal/cmd/
+   - Decision: Move runbooks to `cmd/gert-tui/runbooks/`
+   - Impact: Requires runbook relocation only
+
+2. **Gert internal package access** (PENDING TEAM DECISION)
+   - engine/parser/planner constructors in `/internal/` packages
+   - External modules cannot import internal packages
+   - Options:
+     - **Option A:** Gert team exposes public constructors in `pkg/`
+     - **Option B:** Move gert-tui into gert repo as `cmd/gert-tui/` (faster, couples releases)
+   - Impact: main.go wiring stub cannot proceed. Decision required.
+
+**If internal package blocker resolved:**
+- Full engine wiring in main.go (~1 hour)
+- Pris completes app_test.go event coverage (awaiting main.go unblock)
+- Ready for integration testing against real gert runbooks
+
+**Cross-agent dependencies:**
+- Pris blocked: app_test.go full event coverage (awaiting Roy unblock)
+- Deckard decided: go:embed fix (move runbooks) + flagged internal package blocker for team
+- Rachael completed: UX decisions (Catppuccin Mocha, modal prompts, field validation)

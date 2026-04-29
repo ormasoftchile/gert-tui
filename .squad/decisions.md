@@ -11,3 +11,128 @@
 - Entry point: one fixed runbook per binary; sub-runbooks composed via include:
 - Multi-runbook: achieved via include: composition, not a chooser UI
 - Tool model v0: system CLI + gert built-ins + embedded scripts; no MCP/extensions
+
+## 2026-04-28: Correct architectural premise
+
+**By:** Deckard  
+**What:** gert-tui is a gert client, not a product. It implements gert's PromptProvider and RunHandle interfaces with bubbletea TUI. No new step types, no custom format. If anything is missing from gert, gert grows first.  
+**Why:** User fundamental correction. Previous spec had wrong premise.  
+**Impact:** Complete spec rewrite. gert-tui is now a pure interface layer to gert's engine + runbook format. Three interface gaps identified (step output streaming, ExecutionPlan access, run failure event) — all have v0 workarounds. If gaps block core TUI value, propose gert enhancements.  
+**References:** `specs/gert-tui-v0.md` (rewritten), `.squad/agents/deckard/history.md` (updated)
+
+## 2026-04-28: Engine Interface Contract
+
+**By:** Deckard  
+**What:** gert-tui implements input.PromptProvider for all interactive prompt modals. The TUI drives execution via RunHandle.Next() + Events() channel. RunOptions.Client = "tui".  
+**Why:** User requirement — gert-tui must adhere to gert v2 interface contracts, not diverge.
+
+## 2026-04-28: Use gert v2 runbook format natively
+
+**By:** Deckard  
+**What:** gert-tui uses gert v2 runbook YAML format unchanged. No custom schema, no compiler. gert v2 already has choice, decision, collector, branch, and include step types. Runbooks are portable between gert-tui and regular gert CLI.  
+**Why:** gert v2 pkg/schema already covers all required step types. No duplication needed.  
+**Impact:** §4 Runbook Format rewritten. §3.5 deviation note corrected.
+
+## 2026-04-28: Tool Model — Three Categories
+
+**By:** Deckard  
+**Decision:** v0 tool model is three-category: (1) gert v2 built-in inline tools, (2) system CLI tools via PATH discovery with fallback chains, (3) embedded scripts extracted to `~/.cache/gert-tui/{sha256}/`.  
+**Rationale:** Supports richer diagnostics (traceroute, dig, etc.) while maintaining distributable-binary model. Pre-flight check enforces fail-fast if system tools absent.  
+**Impact:** Roy must implement `tools/syscli.go` (PATH discovery + fallback chains) and `tools/scripts.go` (extraction + sha256 verification).
+
+## 2026-04-28: Go Module Structure
+
+**By:** Deckard  
+**Decision:** Module is `github.com/ormasoftchile/gert-tui`. Packages: `tui/`, `engine/`, `prompt/`, `tools/`, `kit/`, `bundler/`. Bundler lives under `cmd/bundler/` as separate binary entry point.  
+**Rationale:** Clean separation of concerns. TUI layer owns bubbletea model/view/update. Engine owns runbook execution. Prompt system handles branching logic. Tools registry independently testable. Kit parser isolated.  
+**Impact:** Roy follows this layout from start. No refactoring needed if we expand to multiple binaries later.
+
+## 2026-04-28: CLI Flags and Exit Codes
+
+**By:** Deckard  
+**Decision:** Flags: `--runbook`, `--list`, `--dry-run`, `--kit`, `--no-kit`, `--version`. Exit codes: 0=SUCCESS, 1=FAILURE, 2=PRE-FLIGHT, 3=KIT ERROR, 4=RUNBOOK ERROR, 5=DEGRADED.  
+**Rationale:** Exit codes enable CI integration. Callers can distinguish "tool not installed" (2) from "runbook logic failed" (1) from "some steps skipped" (5).  
+**Impact:** All flag parsing in `main.go`. Exit code constants in shared package or main const block.
+
+## 2026-04-28: Embedded Scripts Extraction
+
+**By:** Deckard  
+**Decision:** Embedded scripts extracted to `~/.cache/gert-tui/{sha256}/` on first use, chmod'd 0700, SHA256-verified before every invocation.  
+**Rationale:** Scripts cannot exec from memory on POSIX. `~/.cache` is XDG location for generated files. Per-hash subdirectory allows multiple script versions to coexist. Hash verification on each invocation prevents tampered execution.  
+**Impact:** Roy implements extraction in `tools/scripts.go`. Cache directory created if absent. Hash verification failure → exit code 1.
+
+## 2026-04-28: include: Cycle Detection
+
+**By:** Deckard  
+**Decision:** Bundler detects `include:` cycles at build time (static graph traversal) and rejects the build. Runtime cycle detection deferred to v0.1.  
+**Rationale:** Build-time detection prevents broken binary distribution. Runtime detection adds executor complexity.  
+**Impact:** Roy's bundler implements DFS cycle detector on `include:` graph. Error message names cycle path.
+
+## 2026-04-28: Run Outcome Model
+
+**By:** Deckard  
+**Decision:** Three run outcomes: SUCCESS (exit 0, all steps completed), DEGRADED (exit 5, ≥1 skipped steps), FAILURE (exit 1, aborted or critical step failed without skip).  
+**Rationale:** Binary distinction between "all passed" and "some skipped" important for use case. CI job checking "is runner ready?" must fail if step skipped.  
+**Impact:** `engine/state.go` tracks skip count. `tui/report.go` renders outcome prominently in final report.
+
+## 2026-04-28: Domain Kit Handling
+
+**By:** Deckard  
+**Decision:** Domain kit YAML parsed from embedded FS directly into memory. Never written to disk. `--kit` reads external file; does not extract embedded kit.  
+**Rationale:** Kits may contain org-specific config. Extracting to disk creates unnecessary artifacts and exposure vectors.  
+**Impact:** `kit/parser.go` reads from `[]byte` (embedded) or `io.Reader` (--kit file). No file I/O for embedded path.
+
+## 2026-04-28: Go Module Scaffolding Complete
+
+**By:** Roy  
+**Status:** Clean build: `go build ./...` ✓ | `go vet ./...` ✓  
+**Deliverables:** go.mod/go.sum, TUIApp, TUIPromptProvider, lipgloss styles, cmd/gert-tui/main.go, example.yaml  
+**Blockers:** (1) go:embed pattern — cannot traverse to parent directory; (2) gert internal package access — engine constructors in internal/ packages  
+**References:** `.squad/orchestration-log/2026-04-29T01:00:25Z-roy.md`
+
+## 2026-04-28: go:embed Runbooks Location Fix
+
+**By:** Deckard + Roy  
+**Decision:** Move runbooks from module-root `runbooks/` to `cmd/gert-tui/runbooks/` to work with go:embed pattern.  
+**Rationale:** go:embed is relative to .go file and cannot traverse `../`. Placing runbooks under cmd/ makes embed pattern work natively.  
+**Impact:** Runbooks remain embedded in single binary. Location change only.
+
+## 2026-04-28: Gert Internal Package Blocker — Pending Team Decision
+
+**By:** Deckard  
+**Issue:** Gert's engine, parser, planner constructors are in internal/ packages. External modules cannot import.  
+**Options:**  
+- **Option A:** Gert team exposes public constructors or wire adapter in pkg/  
+- **Option B:** Move gert-tui into gert repo as `cmd/gert-tui/` (faster path, tighter coupling)  
+**Status:** Roy's main.go stub cannot wire engine until resolved. Awaiting team decision.  
+**References:** `.squad/orchestration-log/2026-04-29T01:00:25Z-deckard.md`
+
+## 2026-04-28: Test Strategy for gert-tui v0
+
+**By:** Pris  
+**What tested (v0):** TUIPromptProvider (5/5 coverage), Embedded assets (5/6), TUIApp event handling (1/5 — Roy blocker)  
+**What deferred:** Full rendering output, keyboard input, RunHandle goroutines, gert integration, cross-compilation  
+**Rationale:** Focus on critical integration points (prompt bridge, event handling). Visual regressions tested manually. Goroutine coordination deferred due to flake risk.  
+**Test execution:** `go test ./...` | `go test -cover ./...`  
+**References:** `.squad/orchestration-log/2026-04-29T01:00:25Z-pris.md`
+
+## 2026-04-28: Catppuccin Mocha Color Palette
+
+**By:** Rachael  
+**Decision:** Catppuccin Mocha hex values for terminal palette (#1E1E2E base, #CDD6F4 text, #A6E3A1 green, #F38BA8 red, #F9E2AF yellow, #89B4FA blue, #89DCEB cyan, #CBA6F7 purple).  
+**Rationale:** Well-known, accessible dark palette with sufficient contrast. Widely used in terminal tooling (k9s, bat, delta). Covers all semantic states without color conflicts.  
+**Alternatives considered:** Dracula, Nord. Mocha chosen for community recognition and warm/cool balance.
+
+## 2026-04-28: Modal Overlay for All Prompts
+
+**By:** Rachael  
+**Decision:** Prompt steps render centered modal overlay; they do not replace output panel inline.  
+**Rationale:** Modal keeps layout stable — user sees step list and prior output behind dimmed overlay. Modal clearly signals "you must act" affordance. Prevents context loss.  
+**Boundary:** Step list and output panel visible but `Faint(true)` dimmed.
+
+## 2026-04-28: Required Evidence Field Validation
+
+**By:** Rachael  
+**Decision:** If `required: true` on evidence field and field empty, `Enter` produces no action. Hint changes to `⚠  Type your observation above`.  
+**Rationale:** Provides clear feedback that field is required. Prevents accidental skip.  
+**UX impact:** Disables submission until required field filled.

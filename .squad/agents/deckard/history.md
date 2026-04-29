@@ -72,3 +72,43 @@ Key decisions (bootstrapped 2026-04-28):
 - Roy implements `TUIPromptProvider` binding to gert's `input.PromptProvider`
 - Deckard drafts example runbooks using gert v2 format (embed via `go:embed`)
 - Monitor for real interface gaps during implementation — if found, propose gert enhancement first
+
+## 2026-04-29: Session Complete — Spec Finalized, Blockers Identified
+
+**Outcome:** All architectural decisions finalized. Two blockers identified.
+
+**Work completed (2026-04-29T01:00:25Z):**
+- Merged 18 decision entries from inbox to `.squad/decisions.md` (deduplicated)
+- Wrote orchestration logs for Roy, Pris, Deckard (`.squad/orchestration-log/`)
+- Wrote session summary log (`.squad/log/`)
+- Updated Deckard and Pris history with cross-agent context
+
+**Spec decisions finalized:**
+1. Tool model: three-category (built-ins, system CLI, embedded scripts)
+2. Go module structure: tui/, engine/, prompt/, tools/, kit/, bundler/
+3. CLI flags + exit codes: 6 flags, 6 exit codes (SUCCESS=0, FAILURE=1, PRE-FLIGHT=2, KIT=3, RUNBOOK=4, DEGRADED=5)
+4. Embedded scripts: extract to ~/.cache/gert-tui/{sha256}, hash-verify
+5. include: cycle detection at build time (bundler enforces)
+6. Run outcomes: SUCCESS / DEGRADED / FAILURE (exit 5 for skipped steps)
+7. Domain kit: in-memory only (never extracted)
+
+**Blockers:**
+1. **go:embed pattern** (DECIDED): Move runbooks to `cmd/gert-tui/runbooks/` — go:embed cannot traverse parent directories
+2. **gert internal package access** (PENDING): engine/parser/planner constructors in internal/ packages — external modules cannot access
+   - Option A: Gert team exposes public constructors or `pkg/adapter` wire function
+   - Option B: Move gert-tui into gert repo as `cmd/gert-tui/` (faster, tighter coupling)
+   - Roy's main.go stub cannot proceed until resolved
+
+**UX decisions (Rachael):**
+- Catppuccin Mocha palette selected
+- Modal overlay pattern for prompts (no inline replacement)
+- Required field validation: Enter disabled until field filled
+
+**Test strategy (Pris):**
+- TUIPromptProvider: 5/5 channel bridge tests
+- TUIApp: 1/5 event tests (awaiting Roy blocker resolution)
+- Embedded assets: 5/6 YAML validation tests
+- Deferred to v0.1: rendering, keyboard input, goroutine coordination, gert integration
+
+**Team decision required:**
+Internal package blocker needs resolution path (Option A or Option B) before Roy can wire engine in main.go.

@@ -57,3 +57,41 @@ Key testing priorities (bootstrapped 2026-04-28):
 - IsImplemented() function allows gradual implementation
 - Tests are written against intended API even if not fully implemented
 - Compiles cleanly with Roy's partial implementation
+
+## 2026-04-29: Session Complete — Test Strategy Finalized
+
+**Outcome:** Full test strategy written. Test scaffolding complete (5/6 embed, 5/5 prompt, 1/5 app awaiting Roy blocker).
+
+**Test strategy summary (2026-04-29T01:00:25Z):**
+
+**Tested in v0:**
+1. TUIPromptProvider (internal/tui/prompt_test.go) — 5/5 coverage
+   - Channel bridge communication (request/response/error channels)
+   - Each prompt method sends correct request type
+   - Methods block until response received
+   - Context cancellation propagates
+2. Embedded assets (internal/embed/embed_test.go) — 5/6 coverage
+   - Files readable from embed.FS
+   - YAML parsable
+   - Required schema fields present
+3. TUIApp event handling (internal/tui/app_test.go) — 1/5 coverage (Roy blocker)
+   - Window resize updates dimensions
+   - Engine events update state (step/started→running, step/completed→completed, etc.)
+   - Run-level events (run/completed, run/failed)
+
+**Deferred to v0.1:**
+- Full rendering output (golden files too high-maintenance)
+- Keyboard input handling (brittle simulation required)
+- RunHandle goroutine coordination (flake-prone)
+- gert engine integration (gert has own test suite)
+- Cross-compilation + binary size (CI concern)
+
+**Architecture highlights:**
+- Tests verify state updates, not terminal output
+- No real terminal I/O required
+- Goroutine-based channel tests for prompt bridge
+- Test helpers: testhelper_test.go, testing.go with IsImplemented() flag
+
+**Roy blocker impact:** app_test.go cannot complete full event suite until Roy unblocks engine integration in main.go.
+
+**Next:** Roy resolves internal package blocker → Pris completes app_test.go event coverage.
