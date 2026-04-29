@@ -263,3 +263,72 @@ run.Config{
 
 **Session Summary:**
 Integration complete. gert-tui is now a functioning, buildable binary with full engine integration. All three blockers (go:embed, gert internal packages, main.go wiring) have been resolved.
+
+## 2026-04-29: Real Network Diagnostic Runbook + Distribution Pipeline
+
+**Date:** 2026-04-29T04:38:00Z  
+**Task:** Create production-ready network diagnostic runbook and cross-compile Makefile
+
+**Runbooks Created:**
+
+1. **net-diag.yaml** (Network Diagnostics) — 5.3KB, 11 steps
+   - **Step types used:** `cli`, `choice`, `branch`, `include`, `collector`
+   - **Flow:**
+     1. DNS check (`nslookup github.com`)
+     2. Internet reachability (`ping -c 3 8.8.8.8`)
+     3. HTTPS connectivity (`curl -sI`)
+     4. User choice: all passed / DNS failed / routing failed / TLS failed
+     5. Branch to diagnostic path based on choice:
+        - DNS fail → resolver config + alternate DNS test
+        - Routing fail → traceroute + gateway config
+        - TLS fail → include ssl-check.yaml + proxy check
+        - All pass → port listening check
+     6. Final certification collector (notes, approval, certifier name)
+   
+2. **ssl-check.yaml** (SSL Certificate Check) — 1.6KB, 3 steps
+   - Sub-runbook demonstrating `include:` composition
+   - OpenSSL connection test
+   - Certificate validation choice
+   - Certificate details collector (subject, issuer, expiry, errors)
+
+**Gert v2 Schema Used:**
+- `type: cli` with `run:` field for shell commands
+- `type: choice` with `prompt:`, `variable:`, `options:` array (label/value/hint)
+- `type: branch` with `branches:` array, each arm has `condition:` (expression), `label:`, `steps:`
+- `type: include` with `include: { runbook: "ssl-check.yaml" }`
+- `type: collector` with `prompt:`, `fields:` array
+  - Field types: `text`, `boolean`
+  - Field attributes: `required:`, `multiline:`, `hint:`
+- **Branch conditions:** Use `vars.variable_name == 'value'` syntax for evaluation
+- **All flow nodes:** Nested under `flow:` array at runbook root
+
+**Cross-Compile Makefile:**
+- Targets: `build`, `dist`, `clean`, `test`, `vet`
+- Platforms: `darwin-arm64`, `darwin-amd64`, `linux-amd64`, `linux-arm64`
+- LDFLAGS: `-X main.Version=$(VERSION) -s -w` (version injection + strip)
+- VERSION: `git describe --tags --always --dirty` with "dev" fallback
+- Output: `dist/gert-tui-{platform}` binaries
+- Build verified: 8.6MB darwin-arm64, 8.9MB linux-amd64
+
+**Build Verification:**
+- YAML validation: `python3 -c "import yaml; yaml.safe_load(...)"` ✓
+- `go build ./...` ✓
+- `go vet ./...` ✓
+- `make build` → 8.6MB binary ✓
+- `make linux-amd64` → 8.9MB binary ✓
+
+**Commit:** `6d4f548` — "feat: add real net-diag runbook and cross-compile distribution pipeline"
+
+**Schema Learnings:**
+- Choice options require both `label` (display) and `value` (stored in variable)
+- Branch conditions are expressions, not just variable names
+- Include references runbook filename directly (no path prefix for embedded)
+- Collector fields support rich validation: `required`, `multiline`, `hint`, `type`
+- CLI step `run:` accepts string commands (shell interpretation)
+
+**Distribution Pipeline:**
+- Single Makefile handles all cross-compilation
+- `make dist` produces 4 binaries in parallel
+- Version injection from git tags
+- Binary stripping reduces size (~30% smaller)
+- dist/.gitkeep tracks directory, binaries gitignored
