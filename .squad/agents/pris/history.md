@@ -139,3 +139,49 @@ Key testing priorities (bootstrapped 2026-04-28):
 5. Context cancellation propagates
 
 **Next:** Implementation complete and verified. Ready for integration testing with real gert engine.
+
+## 2026-04-29: Runbook Validation and Distribution Tests
+
+**Context:** Roy implemented net-diag.yaml and ssl-check.yaml runbooks. Added comprehensive test coverage for runbook schema validation and distribution integrity.
+
+**Test files created:**
+1. `cmd/gert-tui/runbooks_test.go`:
+   - TestNetDiagRunbookEmbedded: Verifies net-diag.yaml in embed.FS
+   - TestSSLCheckRunbookEmbedded: Verifies ssl-check.yaml in embed.FS
+   - TestAllRunbooksAreValidYAML: Parses all embedded YAMLs with yaml.v3
+
+2. `cmd/gert-tui/runbook_schema_test.go`:
+   - TestNetDiagHasRequiredFields: Checks name, apiVersion, description, flow
+   - TestNetDiagHasChoiceStep: Verifies at least one choice step
+   - TestNetDiagHasBranchStep: Verifies at least one branch step
+   - TestNetDiagHasCollectorStep: Verifies at least one collector step
+   - TestSSLCheckIsIncludedByNetDiag: Verifies include: composition
+   - TestSSLCheckHasRequiredFields: Validates ssl-check structure
+
+3. `cmd/gert-tui/distribution_test.go`:
+   - TestBinaryBuildsClean: Runs `go build` smoke test
+   - TestRunbookFSContainsAllExpectedFiles: Lists embed.FS and checks for all 3 runbooks
+   - TestRunbookFSIsReadable: Verifies all files can be read from embed.FS
+
+**Test patterns used:**
+- Map-based YAML parsing (gopkg.in/yaml.v3) to avoid gert internal package issues
+- Recursive helper functions (hasStep, hasIncludeReference) for deep schema inspection
+- Subtests for per-file validation (TestAllRunbooksAreValidYAML runs one test per runbook)
+- Build test writes to project dir (not /tmp) per security requirements
+
+**Test status:**
+- **ALL TESTS PASS (14/14)**: Roy's runbooks already exist and are valid
+- Binary builds cleanly (12MB arm64)
+- All 3 runbooks (example.yaml, net-diag.yaml, ssl-check.yaml) embedded correctly
+- net-diag.yaml includes all required step types (choice, branch, collector)
+- ssl-check.yaml is properly referenced via include: in net-diag
+- No pending tests (original assumption that Roy's work was incomplete was wrong)
+
+**Full test suite results (cmd/gert-tui + internal/tui):**
+- cmd/gert-tui: 14 tests PASS (0 FAIL)
+- internal/tui: 10 tests PASS (0 FAIL)
+- Total: 24/24 tests PASS
+
+**Commit:** 305b0b8 — "test: add runbook schema validation and distribution smoke tests"
+
+**Next:** Test suite complete. Ready for real-world TUI testing with Roy's runbooks.
