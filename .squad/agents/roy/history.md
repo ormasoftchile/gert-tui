@@ -195,3 +195,29 @@ Integration complete. gert-tui is now a functioning, buildable binary with full 
 - Decisions merged; inbox cleared
 - Orchestration logs documented; session log captured
 - Ready for real-world TUI testing and gert engine integration
+
+## 2026-04-30: Filesystem-First Runbook Loading
+
+**Date:** 2026-04-30
+**Task:** Fix runbook resolution so the binary works as a proper CLI tool (requested by Cristian)
+
+**Problem:** main.go only loaded runbooks from embedded FS — no way to use custom runbooks without recompiling.
+
+**Solution:** Added `resolveRunbook()` function with filesystem-first priority order:
+1. Explicit path (contains `/` or ends in `.yaml`) → direct filesystem load, no fallback
+2. Name-based search:
+   a. `{name}.yaml` in current directory
+   b. `~/.config/gert-tui/runbooks/{name}.yaml`
+   c. Embedded FS (`runbooks/{name}.yaml`)
+   d. Error: "runbook not found: {name}"
+
+**Changes:**
+- `cmd/gert-tui/main.go`: Added `resolveRunbook()`, wired into `run.Config` (RunbookPath vs RunbookFS+RunbookName)
+- Default runbook changed from `example` to `net-diag`
+- `--runbook` flag usage string updated to reflect new behavior
+
+**Imports Added:** `io/fs`, `path/filepath`, `strings`
+
+**Build & Test:** `go build ./cmd/gert-tui/` ✓ | `go test ./... -count=1` ✓ (2 packages)
+
+**Commit:** `b615506` — "feat: filesystem-first runbook loading"

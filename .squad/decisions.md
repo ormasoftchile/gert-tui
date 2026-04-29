@@ -245,3 +245,46 @@ Added automated snapshot testing for TUI rendering using `github.com/charmbracel
 - Golden files: `internal/tui/testdata/*.golden`
 - teatest docs: https://github.com/charmbracelet/x/tree/main/exp/teatest
 - Pris history: `.squad/agents/pris/history.md` (2026-04-29 entry)
+
+## 2026-04-30: Filesystem-First Runbook Loading
+
+**By:** Roy  
+**Date:** 2026-04-30  
+**Status:** Implemented
+
+### Context
+
+`gert-tui` only loaded runbooks from the embedded FS. Users had no way to run custom runbooks without modifying the binary. This was a usability gap for anyone wanting to author their own runbooks.
+
+### Decision
+
+Implement filesystem-first runbook resolution with a clear priority chain:
+
+1. **Explicit path** (contains `/` or ends in `.yaml`) → direct filesystem load, no fallback
+2. **Name-based lookup:**
+   - Current directory: `{name}.yaml`
+   - User config dir: `~/.config/gert-tui/runbooks/{name}.yaml`
+   - Embedded FS: `runbooks/{name}.yaml`
+   - Error if not found anywhere
+
+### Rationale
+
+- Explicit paths are unambiguous — no lookup needed, no surprises
+- Current directory first matches `git`/`docker` idiom (run from project root)
+- `~/.config/gert-tui/` follows XDG convention for user-installed runbooks
+- Embedded FS as final fallback preserves the zero-config experience for bundled runbooks
+
+### Implementation
+
+`resolveRunbook(name string) (runbookPath string, embeddedFS fs.FS, embeddedName string, err error)` in `cmd/gert-tui/main.go`.
+
+`run.Config.RunbookPath` is set for filesystem loads; `RunbookFS + RunbookName` for embedded loads (mutually exclusive as per `pkg/run/run.go`).
+
+### Side Effects
+
+- Default runbook changed from `example` to `net-diag` (the production runbook)
+- `--runbook` flag usage string updated
+
+### Commit
+
+`b615506` — feat: filesystem-first runbook loading
