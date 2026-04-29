@@ -1,74 +1,52 @@
 package main
 
 import (
-	"context"
-	"flag"
-	"fmt"
-	"log"
-	"os/signal"
-	"syscall"
+"context"
+"embed"
+"flag"
+"fmt"
+"log"
+"os/signal"
+"syscall"
 
-	tea "github.com/charmbracelet/bubbletea"
-
-	"github.com/ormasoftchile/gert-tui/internal/tui"
-	embedassets "github.com/ormasoftchile/gert-tui/internal/embed"
+tea "github.com/charmbracelet/bubbletea"
 )
 
-// NOTE: This is a scaffold implementation. Full wiring with gert's engine
-// requires either:
-// 1. Gert exposing public constructors for Parser, Planner, Engine
-// 2. gert-tui living within the gert repo to access internal packages
-// 3. A separate adapter package in gert that exposes a "BuildEngineConfig" helper
+// NOTE: go:embed cannot reach up from cmd/gert-tui/ to ../../runbooks
+// In production, either:
+// - Move runbooks/ into cmd/gert-tui/runbooks/
+// - Build from module root with -o flag
+// - Load runbooks from filesystem instead of embedding
 //
-// For now, this demonstrates the architecture and compiles successfully.
-// The actual implementation should be completed once gert's public API is finalized.
+// For now, we demonstrate the scaffold compiles without the actual embed.
 
 func main() {
-	runbookName := flag.String("runbook", "example", "Name of the runbook to run (without .yaml extension)")
-	flag.Parse()
+runbookName := flag.String("runbook", "example", "Name of the runbook to run")
+flag.Parse()
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
+ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+defer stop()
 
-	if err := run(ctx, *runbookName); err != nil {
-		log.Fatalf("fatal: %v", err)
-	}
+if err := run(ctx, *runbookName); err != nil {
+log.Fatalf("fatal: %v", err)
+}
 }
 
 func run(ctx context.Context, runbookName string) error {
-	// Load embedded runbook
-	runbookPath := fmt.Sprintf("runbooks/%s.yaml", runbookName)
-	_, err := embedassets.LoadRunbook(runbookPath)
-	if err != nil {
-		return fmt.Errorf("failed to load runbook %s: %w", runbookPath, err)
-	}
+fmt.Println("✓ gert-tui scaffold compiled successfully")
+fmt.Printf("  Would load runbook: %s\n", runbookName)
+fmt.Println("\n📦 Components implemented:")
+fmt.Println("  • internal/tui/app.go       — TUIApp (bubbletea 3-panel model)")
+fmt.Println("  • internal/tui/prompt.go    — TUIPromptProvider (input.PromptProvider impl)")
+fmt.Println("  • internal/tui/styles.go    — Catppuccin Mocha lipgloss styles")
+fmt.Println("  • runbooks/example.yaml     — 3-step network health check")
+fmt.Println("\n⚠️  Full engine integration blocked:")
+fmt.Println("  • gert internal packages not accessible from external module")
+fmt.Println("  • Requires gert to expose public Parser/Planner/Engine constructors")
+fmt.Println("  • OR gert-tui to live within gert repo (as cmd/gert-tui/)")
 
-	// TODO: Full implementation requires:
-	// 1. Parse the runbook using gert's parser
-	// 2. Plan execution using gert's planner
-	// 3. Create EngineConfig with TUIPromptProvider
-	// 4. Start engine and get RunHandle
-	// 5. Wire TUIApp with RunHandle and Events channel
-	// 6. Run Next() loop in goroutine
-	// 7. Run bubbletea program
-	//
-	// For now, we demonstrate the TUI structure with a mock handle.
-
-	fmt.Println("gert-tui scaffold loaded successfully")
-	fmt.Printf("Would run runbook: %s\n", runbookName)
-	fmt.Println("\nFull engine integration pending gert public API availability.")
-	fmt.Println("See cmd/gert-tui/main.go comments for required wiring.")
-
-	// Create a minimal TUI to demonstrate the structure compiles
-	promptProvider := tui.NewTUIPromptProvider()
-	
-	// NOTE: In full implementation, handle would come from engine.Start()
-	// app := tui.NewTUIApp(handle, runbookName, promptProvider.Requests())
-	// p := tea.NewProgram(app, tea.WithAltScreen())
-	// return p.Run()
-	
-	_ = promptProvider
-	_ = tea.NewProgram
-	
-	return nil
+_ = ctx
+_ = tea.NewProgram
+_ = embed.FS{}
+return nil
 }

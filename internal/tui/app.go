@@ -134,7 +134,6 @@ func (m *TUIApp) View() string {
 
 	// Render prompt modal overlay if active
 	if m.pendingPrompt != nil {
-		baseView := m.render3PanelLayout()
 		promptView := m.renderPromptModal()
 		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, promptView, lipgloss.WithWhitespaceChars(" "), lipgloss.WithWhitespaceForeground(ColorOverlay0))
 	}
@@ -219,6 +218,8 @@ func (m *TUIApp) renderPromptModal() string {
 	}
 
 	var content []string
+	subtextStyle := lipgloss.NewStyle().Foreground(ColorSubtext0)
+	textStyle := lipgloss.NewStyle().Foreground(ColorText)
 
 	switch m.pendingPrompt.Kind {
 	case "choice":
@@ -235,7 +236,7 @@ func (m *TUIApp) renderPromptModal() string {
 			content = append(content, style.Render(fmt.Sprintf("%s%s", prefix, opt.Label)))
 		}
 		content = append(content, "")
-		content = append(content, ColorSubtext0.Render("Use ↑↓ to navigate, Enter to select"))
+		content = append(content, subtextStyle.Render("Use ↑↓ to navigate, Enter to select"))
 
 	case "decision":
 		req := m.pendingPrompt.Payload.(input.DecisionRequest)
@@ -251,7 +252,7 @@ func (m *TUIApp) renderPromptModal() string {
 			content = append(content, style.Render(fmt.Sprintf("%s%s", prefix, route.Label)))
 		}
 		content = append(content, "")
-		content = append(content, ColorSubtext0.Render("Use ↑↓ to navigate, Enter to select"))
+		content = append(content, subtextStyle.Render("Use ↑↓ to navigate, Enter to select"))
 
 	case "form":
 		req := m.pendingPrompt.Payload.(input.FormRequest)
@@ -262,11 +263,11 @@ func (m *TUIApp) renderPromptModal() string {
 			if field.Required {
 				label += " *"
 			}
-			content = append(content, ColorText.Render(label))
+			content = append(content, textStyle.Render(label))
 			content = append(content, PromptInputStyle.Render(m.promptInput))
 		}
 		content = append(content, "")
-		content = append(content, ColorSubtext0.Render("Type your answer, Enter to submit"))
+		content = append(content, subtextStyle.Render("Type your answer, Enter to submit"))
 	}
 
 	return PromptModalStyle.Render(strings.Join(content, "\n"))
