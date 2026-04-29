@@ -1,43 +1,55 @@
 package main
 
 import (
-"context"
-"flag"
-"fmt"
-"log"
-"os/signal"
-"syscall"
+	"context"
+	"flag"
+	"fmt"
+	"log"
+	"os"
 
-tea "github.com/charmbracelet/bubbletea"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ormasoftchile/gert/pkg/run"
+
+	"github.com/ormasoftchile/gert-tui/internal/tui"
 )
 
 func main() {
-runbookName := flag.String("runbook", "example", "Name of the runbook to run")
-flag.Parse()
+	runbookName := flag.String("runbook", "example", "Runbook name (without .yaml)")
+	flag.Parse()
 
-ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-defer stop()
+	ctx := context.Background()
 
-if err := run(ctx, *runbookName); err != nil {
-log.Fatalf("fatal: %v", err)
-}
-}
+	// 1. Create the TUI prompt provider (implements input.PromptProvider)
+	promptProvider := tui.NewTUIPromptProvider()
 
-func run(ctx context.Context, runbookName string) error {
-fmt.Println("✓ gert-tui scaffold compiled successfully")
-fmt.Printf("  Would load runbook: %s\n", runbookName)
-fmt.Println("\n📦 Components implemented:")
-fmt.Println("  • internal/tui/app.go       — TUIApp (bubbletea 3-panel model)")
-fmt.Println("  • internal/tui/prompt.go    — TUIPromptProvider (input.PromptProvider impl)")
-fmt.Println("  • internal/tui/styles.go    — Catppuccin Mocha lipgloss styles")
-fmt.Println("  • cmd/gert-tui/runbooks/example.yaml — 3-step network health check")
-fmt.Println("\n⚠️  Full engine integration blocked:")
-fmt.Println("  • gert internal packages not accessible from external module")
-fmt.Println("  • Requires gert to expose public Parser/Planner/Engine constructors")
-fmt.Println("  • OR gert-tui to live within gert repo (as cmd/gert-tui/)")
+	// 2. Start gert engine via pkg/run
+	handle, err := run.Start(ctx, run.Config{
+		RunbookFS:      runbookFS,
+		RunbookName:    *runbookName + ".yaml",
+		Client:         "tui",
+		PromptProvider: promptProvider,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error loading runbook: %v\n", err)
+		os.Exit(1)
+	}
 
-_ = ctx
-_ = tea.NewProgram
-_ = runbookFS
-return nil
+	// 3. Create TUI app
+	app := tui.NewTUIApp(handle, *runbookName, promptProvider.Requests())
+
+	// 4. Run engine.Next() loop in background goroutine
+	go func() {
+		for {
+			_, err := handle.Next(ctx)
+			if err != nil {
+				break // EOF = normal completion; any other error = failure
+			}
+		}
+	}()
+
+	// 5. Start bubbletea (owns the main goroutine)
+	p := tea.NewProgram(app, tea.WithAltScreen())
+	if _, err := p.Run(); err != nil {
+		log.Fatalf("TUI error: %v", err)
+	}
 }
