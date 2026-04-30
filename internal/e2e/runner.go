@@ -6,6 +6,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ormasoftchile/gert/pkg/engine"
 	"github.com/ormasoftchile/gert-tui/internal/session"
 	"github.com/ormasoftchile/gert-tui/internal/tui"
 	"github.com/ormasoftchile/gert/pkg/run"
@@ -71,18 +72,27 @@ func (r *TUITestRunner) Run() *tui.TUIApp {
 	// 1. Create prompt bridge
 	bridge := session.NewPromptBridge()
 
-	// 2. Start real engine
+	// 2. Sub-engine event channel: receives step events from branch/iterate sub-engines
+	subEventsCh := make(chan engine.Event, 256)
+
+	// 3. Start real engine
 	handle, err := run.Start(ctx, run.Config{
 		RunbookPath:    r.runbookPath,
 		Client:         "e2e-test",
 		PromptProvider: bridge,
+		OnSubEvent: func(evt engine.Event) {
+			select {
+			case subEventsCh <- evt:
+			default:
+			}
+		},
 	})
 	if err != nil {
 		r.t.Fatalf("run.Start failed: %v", err)
 	}
 
-	// 3. Create live session + TUIApp
-	sess := session.NewLiveSession(handle, bridge)
+	// 4. Create live session + TUIApp (with sub-events wired in)
+	sess := session.NewLiveSession(handle, bridge, subEventsCh)
 	app := tui.NewTUIApp(sess, "e2e-test")
 
 	// Size it (standard terminal size for testing)
@@ -111,26 +121,12 @@ func (r *TUITestRunner) Run() *tui.TUIApp {
 			}
 
 			// Update the app with the message
-			m2, cmd := app.Update(msg)
+			m2, _ := app.Update(msg)
 			app = m2.(*tui.TUIApp)
 
 			// If an interaction became active, auto-answer it
 			if app.HasActiveInteraction() {
 				r.autoAnswer(app, sess)
-			}
-
-			// Execute any returned cmd (e.g. spinTick, waitForSessionMsg)
-			if cmd != nil {
-				result := cmd()
-				if result != nil {
-					// Handle quit
-					if _, quit := result.(tea.QuitMsg); quit {
-						return app
-					}
-					// Process the result
-					m3, _ := app.Update(result)
-					app = m3.(*tui.TUIApp)
-				}
 			}
 
 			// Check if run finished

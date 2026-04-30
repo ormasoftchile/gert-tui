@@ -125,6 +125,13 @@ func (s *LiveSession) Start(ctx context.Context) {
 					if !ok {
 						return
 					}
+					// Filter out sub-engine run lifecycle events — only the outer
+					// engine's run/completed should trigger RunCompletedMsg.
+					// Sub-engines complete on every iterate iteration; letting
+					// run/completed through would prematurely end the TUI session.
+					if evt.Kind == "run/started" || evt.Kind == "run/completed" || evt.Kind == "run/failed" {
+						continue
+					}
 					// Accumulate step output in session map (for form pre-population)
 					if evt.Kind == "step/output" {
 						if stepID, _ := evt.Payload["step_id"].(string); stepID != "" {

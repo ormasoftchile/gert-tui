@@ -41,8 +41,9 @@ spinnerFrame int  // 0-9 cycling through spinner chars
 spinning     bool // true when a step is running
 
 // Status
-status string // "running" | "completed" | "failed"
-err    string
+status         string // "running" | "completed" | "failed"
+err            string
+lastFormPrompt string // prompt text of the most recent FormRequestMsg
 }
 
 // StepView is a display-friendly representation of a step.
@@ -172,6 +173,7 @@ return m, waitForSessionMsg(m.sess.Msgs())
 		return m, waitForSessionMsg(m.sess.Msgs())
 
 case session.FormRequestMsg:
+m.lastFormPrompt = msg.Prompt
 // Build initial values from any FromStep annotations.
 initialValues := make(map[string]string)
 for _, field := range msg.Fields {

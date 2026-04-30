@@ -1,8 +1,10 @@
 package tui
 
 import (
-tea "github.com/charmbracelet/bubbletea"
-"github.com/ormasoftchile/gert-tui/internal/interaction"
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ormasoftchile/gert-tui/internal/interaction"
 	"github.com/ormasoftchile/gert-tui/internal/session"
 )
 
@@ -112,6 +114,22 @@ return ""
 
 // IsRunCompleted returns true when the run has completed successfully.
 func (a *TUIApp) IsRunCompleted() bool { return a.status == "completed" }
+
+// GetLastFormPrompt returns the prompt text of the most recently shown form.
+// Tests use this to assert on the content of collector/form steps.
+func (m *TUIApp) GetLastFormPrompt() string { return m.lastFormPrompt }
+
+// GetStepCount returns the number of visible steps with the given ID prefix.
+// Useful for counting how many sub-steps appeared (e.g. in iterate).
+func (m *TUIApp) GetStepCount(idPrefix string) int {
+	count := 0
+	for _, step := range m.steps {
+		if strings.HasPrefix(step.ID, idPrefix) {
+			count++
+		}
+	}
+	return count
+}
 
 // Used in E2E tests to auto-answer prompts without simulating keystrokes.
 func (m *TUIApp) ForceRespond(r session.InteractionResponse) {

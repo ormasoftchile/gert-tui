@@ -1,6 +1,7 @@
 package e2e_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -172,6 +173,7 @@ func TestE2E_SimpleHealthCheck(t *testing.T) {
 
 // TestE2E_CollectHealth validates the iterate + accumulate + child-include example.
 // Flow: iterate over 3 services → each runs check-service child → accumulate report → collector form.
+// Asserts: all 3 service hostnames appear in the report prompt shown to the user.
 func TestE2E_CollectHealth(t *testing.T) {
 	runner := e2e.NewTUITestRunner(t, "../../../gert/examples/collect-health/collect-health.runbook.yaml").
 		WithTimeout(90 * time.Second).
@@ -187,12 +189,23 @@ func TestE2E_CollectHealth(t *testing.T) {
 	if err := app.GetErr(); err != "" {
 		t.Errorf("unexpected infrastructure error: %s", err)
 	}
+
+	// The report prompt must contain all 3 service hostnames, proving that
+	// the iterate ran 3 times (not once with the var name as a literal).
+	prompt := app.GetLastFormPrompt()
+	for _, host := range []string{"api.east.contoso.com", "api.west.contoso.com", "api.eu.contoso.com"} {
+		if !strings.Contains(prompt, host) {
+			t.Errorf("report prompt missing host %q — got prompt:\n%s", host, prompt)
+		}
+	}
+
 	t.Logf("collect_health_loop status: %s", app.GetStepStatus("collect_health_loop"))
 	t.Logf("show_report status: %s", app.GetStepStatus("show_report"))
 }
 
 // TestE2E_CollectHealthParallel validates the parallel iterate + collect + join example.
 // Flow: 3 concurrent service checks → collect results → collector form.
+// Asserts: all 3 service hostnames appear in the joined report shown to the user.
 func TestE2E_CollectHealthParallel(t *testing.T) {
 	runner := e2e.NewTUITestRunner(t, "../../../gert/examples/collect-health-parallel/collect-health-parallel.runbook.yaml").
 		WithTimeout(60 * time.Second).
@@ -208,6 +221,16 @@ func TestE2E_CollectHealthParallel(t *testing.T) {
 	if err := app.GetErr(); err != "" {
 		t.Errorf("unexpected infrastructure error: %s", err)
 	}
+
+	// The report prompt must contain all 3 service hostnames, proving that
+	// all 3 concurrent iterations ran and were collected into the result.
+	prompt := app.GetLastFormPrompt()
+	for _, host := range []string{"api.east.contoso.com", "api.west.contoso.com", "api.eu.contoso.com"} {
+		if !strings.Contains(prompt, host) {
+			t.Errorf("report prompt missing host %q — got prompt:\n%s", host, prompt)
+		}
+	}
+
 	t.Logf("parallel_health_checks status: %s", app.GetStepStatus("parallel_health_checks"))
 }
 
