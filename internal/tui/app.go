@@ -194,9 +194,9 @@ break
 }
 }
 if len(msg.Fields) == 1 && !hasBooleanField {
-m.activeInteraction = interaction.NewSingleFieldModel(msg)
+m.activeInteraction = interaction.NewSingleFieldModel(msg).WithWidth(m.width)
 } else {
-m.activeInteraction = interaction.NewMultiFieldFormModelWithValues(msg, initialValues)
+m.activeInteraction = interaction.NewMultiFieldFormModelWithValues(msg, initialValues).WithWidth(m.width)
 }
 return m, waitForSessionMsg(m.sess.Msgs())
 
@@ -256,10 +256,12 @@ return lipgloss.JoinVertical(lipgloss.Left, topRow, statusBar)
 
 // renderStepList renders the left panel with the step list.
 func (m *TUIApp) renderStepList(width, height int) string {
-var lines []string
-lines = append(lines, StepRunningStyle.Render(fmt.Sprintf("Runbook: %s", m.runbookName)))
-lines = append(lines, "")
+header := []string{
+StepRunningStyle.Render(fmt.Sprintf("Runbook: %s", m.runbookName)),
+"",
+}
 
+var stepLines []string
 for i, step := range m.steps {
 var icon string
 if step.Status == "running" {
@@ -270,10 +272,21 @@ icon = StepStatusIcon(step.Status)
 style := StepStatusStyle(step.Status)
 indent := strings.Repeat("  ", step.Depth)
 line := fmt.Sprintf("%s %s%d. %s", icon, indent, i+1, step.Name)
-lines = append(lines, style.Render(line))
+stepLines = append(stepLines, style.Render(line))
 }
 
-content := strings.Join(lines, "\n")
+// Available rows for step lines after header.
+// Subtract 2 for top+bottom border of the panel style.
+maxStepLines := height - len(header) - 2
+if maxStepLines < 1 {
+maxStepLines = 1
+}
+// Scroll to keep the most-recently-added (active) step visible.
+if len(stepLines) > maxStepLines {
+stepLines = stepLines[len(stepLines)-maxStepLines:]
+}
+
+content := strings.Join(append(header, stepLines...), "\n")
 return StepListStyle.Width(width).Height(height).Render(content)
 }
 

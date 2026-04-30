@@ -14,8 +14,15 @@ type MultiFieldFormModel struct {
 	values    map[string]string
 	activeIdx int
 	err       string
+	width     int // available width for rendering input fields
 }
 
+
+// WithWidth sets the available width for rendering. Returns a new model.
+func (m MultiFieldFormModel) WithWidth(w int) MultiFieldFormModel {
+	m.width = w
+	return m
+}
 // MultiFormModel is a type alias for backward compatibility with tests.
 type MultiFormModel = MultiFieldFormModel
 
@@ -200,10 +207,15 @@ func (m MultiFieldFormModel) View() string {
 			s += renderBoolToggle(m.values[field.Name], i == m.activeIdx) + "\n"
 		} else {
 			fieldValue := m.values[field.Name]
+			// Use available width for the input box; fall back to a sensible minimum.
+			fw := m.width - 4
+			if fw < 40 {
+				fw = 40
+			}
 			if i == m.activeIdx {
-				s += activeFieldStyle.Render(fieldValue+"│") + "\n"
+				s += activeFieldStyle.Width(fw).Render(fieldValue+"│") + "\n"
 			} else {
-				s += inactiveFieldStyle.Render(fieldValue) + "\n"
+				s += inactiveFieldStyle.Width(fw).Render(fieldValue) + "\n"
 			}
 		}
 

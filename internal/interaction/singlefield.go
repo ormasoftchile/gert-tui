@@ -21,6 +21,7 @@ type SingleFieldModel struct {
 	required bool
 	value    string
 	err      string
+	width    int
 }
 
 // NewSingleFieldModel creates a new SingleFieldModel from a FormRequestMsg.
@@ -38,6 +39,12 @@ func NewSingleFieldModel(msg session.FormRequestMsg) SingleFieldModel {
 	}
 }
 
+
+// WithWidth sets available width for rendering.
+func (m SingleFieldModel) WithWidth(w int) SingleFieldModel {
+	m.width = w
+	return m
+}
 // Init implements tea.Model.
 func (m SingleFieldModel) Init() tea.Cmd {
 	return nil
@@ -88,7 +95,11 @@ func (m SingleFieldModel) View() string {
 	
 	// Render the input field with cursor
 	fieldContent := m.value + "│"
-	s += activeFieldStyle.Render(fieldContent) + "\n"
+	fw := m.width - 4
+	if fw < 40 {
+		fw = 40
+	}
+	s += activeFieldStyle.Width(fw).Render(fieldContent) + "\n"
 	
 	if m.err != "" {
 		s += "\n" + errorStyle.Render(m.err)

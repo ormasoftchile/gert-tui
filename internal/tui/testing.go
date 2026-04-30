@@ -136,3 +136,6 @@ func (m *TUIApp) ForceRespond(r session.InteractionResponse) {
 m.sess.Respond(r)
 m.activeInteraction = nil
 }
+
+// GetView returns the current rendered view of the TUI (for snapshot assertions).
+func (m *TUIApp) GetView() string { return m.View() }
