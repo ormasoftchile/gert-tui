@@ -207,8 +207,9 @@ func (m MultiFieldFormModel) View() string {
 			s += renderBoolToggle(m.values[field.Name], i == m.activeIdx) + "\n"
 		} else {
 			fieldValue := m.values[field.Name]
-			// Use available width for the input box; fall back to a sensible minimum.
-			fw := m.width - 4
+			// fw = width - 2: activeFieldStyle has a rounded border (1 char each side),
+			// so content width fw produces a rendered box of exactly m.width chars.
+			fw := m.width - 2
 			if fw < 40 {
 				fw = 40
 			}

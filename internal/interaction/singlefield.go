@@ -95,7 +95,7 @@ func (m SingleFieldModel) View() string {
 	
 	// Render the input field with cursor
 	fieldContent := m.value + "│"
-	fw := m.width - 4
+	fw := m.width - 2 // activeFieldStyle has rounded border (1 char each side)
 	if fw < 40 {
 		fw = 40
 	}
