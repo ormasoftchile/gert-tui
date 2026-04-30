@@ -2,6 +2,7 @@ package e2e_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/ormasoftchile/gert-tui/internal/e2e"
 )
@@ -145,4 +146,205 @@ func TestE2E_NetDiag_FinalCertification(t *testing.T) {
 	// Verify that final-certification step was reached
 	// (In a real implementation, we'd check step tracking)
 	t.Log("Final certification form successfully submitted")
+}
+
+// TestE2E_SimpleHealthCheck validates the simple-health-check example runbook.
+func TestE2E_SimpleHealthCheck(t *testing.T) {
+	runner := e2e.NewTUITestRunner(t, "../../../gert/examples/simple-health-check/simple-health-check.runbook.yaml").
+		WithTimeout(30 * time.Second).
+		AnswerForm(map[string]any{
+			"notes": "ping and http both look good",
+		})
+
+	app := runner.Run()
+
+	if got := app.GetRunStatus(); got != "completed" {
+		t.Errorf("want completed, got %q — err: %s", got, app.GetErr())
+	}
+	if err := app.GetErr(); err != "" {
+		t.Errorf("unexpected infrastructure error: %s", err)
+	}
+	for _, stepID := range []string{"ping_host", "check_http"} {
+		status := app.GetStepStatus(stepID)
+		t.Logf("step %s: %s", stepID, status)
+	}
+}
+
+// TestE2E_CollectHealth validates the iterate + accumulate + child-include example.
+// Flow: iterate over 3 services → each runs check-service child → accumulate report → collector form.
+func TestE2E_CollectHealth(t *testing.T) {
+	runner := e2e.NewTUITestRunner(t, "../../../gert/examples/collect-health/collect-health.runbook.yaml").
+		WithTimeout(90 * time.Second).
+		AnswerForm(map[string]any{
+			"next_steps": "all services checked — report reviewed",
+		})
+
+	app := runner.Run()
+
+	if got := app.GetRunStatus(); got != "completed" {
+		t.Errorf("want completed, got %q — err: %s", got, app.GetErr())
+	}
+	if err := app.GetErr(); err != "" {
+		t.Errorf("unexpected infrastructure error: %s", err)
+	}
+	t.Logf("collect_health_loop status: %s", app.GetStepStatus("collect_health_loop"))
+	t.Logf("show_report status: %s", app.GetStepStatus("show_report"))
+}
+
+// TestE2E_CollectHealthParallel validates the parallel iterate + collect + join example.
+// Flow: 3 concurrent service checks → collect results → collector form.
+func TestE2E_CollectHealthParallel(t *testing.T) {
+	runner := e2e.NewTUITestRunner(t, "../../../gert/examples/collect-health-parallel/collect-health-parallel.runbook.yaml").
+		WithTimeout(60 * time.Second).
+		AnswerForm(map[string]any{
+			"next_steps": "parallel checks complete",
+		})
+
+	app := runner.Run()
+
+	if got := app.GetRunStatus(); got != "completed" {
+		t.Errorf("want completed, got %q — err: %s", got, app.GetErr())
+	}
+	if err := app.GetErr(); err != "" {
+		t.Errorf("unexpected infrastructure error: %s", err)
+	}
+	t.Logf("parallel_health_checks status: %s", app.GetStepStatus("parallel_health_checks"))
+}
+
+// TestE2E_ServiceHealthBranching_DnsOk validates the dns-ok path: nslookup succeeds,
+// curl returns 200 → runbook ends automatically via type:end (no form).
+// Requires network access; skipped if first tool step fails to plan.
+func TestE2E_ServiceHealthBranching_DnsOk(t *testing.T) {
+	// This path reaches type:end without any form — no answers needed.
+	// If HTTP doesn't return 200 the http-fail branch triggers a collector;
+	// we script that answer defensively so it's consumed only if needed.
+	runner := e2e.NewTUITestRunner(t, "../../../gert/examples/service-health-branching/service-health-branching.runbook.yaml").
+		WithTimeout(30 * time.Second).
+		AnswerForm(map[string]any{
+			"notes": "HTTP endpoint not responding — escalating",
+		}).
+		AnswerForm(map[string]any{
+			"dns_investigation": "DNS zone checked — no issues found",
+		})
+
+	app := runner.Run()
+
+	if got := app.GetRunStatus(); got != "completed" {
+		t.Errorf("want completed, got %q — err: %s", got, app.GetErr())
+	}
+	if err := app.GetErr(); err != "" {
+		t.Errorf("unexpected infrastructure error: %s", err)
+	}
+	t.Logf("resolve_dns status: %s", app.GetStepStatus("resolve_dns"))
+	t.Logf("branch_dns status: %s", app.GetStepStatus("branch_dns"))
+}
+
+// TestE2E_NestedChain validates the 5-level deep include chain (all noop+delay steps).
+// No user interaction required — pure sequential execution with delays totalling ~8s.
+func TestE2E_NestedChain(t *testing.T) {
+	runner := e2e.NewTUITestRunner(t, "../../../gert/examples/nested-chain/chain-level-1.runbook.yaml").
+		WithTimeout(30 * time.Second)
+
+	app := runner.Run()
+
+	if got := app.GetRunStatus(); got != "completed" {
+		t.Errorf("want completed, got %q — err: %s", got, app.GetErr())
+	}
+	if err := app.GetErr(); err != "" {
+		t.Errorf("unexpected infrastructure error: %s", err)
+	}
+	t.Logf("invoke_level_2 status: %s", app.GetStepStatus("invoke_level_2"))
+}
+
+// TestE2E_EdgeCase_SingleStep validates a runbook with exactly one collector step.
+func TestE2E_EdgeCase_SingleStep(t *testing.T) {
+	runner := e2e.NewTUITestRunner(t, "../../../gert/examples/edge-cases/edge-case-single-step.runbook.yaml").
+		WithTimeout(15 * time.Second).
+		AnswerForm(map[string]any{
+			"confirmation": "step executed successfully",
+		})
+
+	app := runner.Run()
+
+	if got := app.GetRunStatus(); got != "completed" {
+		t.Errorf("want completed, got %q — err: %s", got, app.GetErr())
+	}
+	if err := app.GetErr(); err != "" {
+		t.Errorf("unexpected infrastructure error: %s", err)
+	}
+}
+
+// TestE2E_EdgeCase_Timeout validates a runbook with a single noop step that has a 5s delay.
+func TestE2E_EdgeCase_Timeout(t *testing.T) {
+	runner := e2e.NewTUITestRunner(t, "../../../gert/examples/edge-cases/edge-case-single-step-timeout.runbook.yaml").
+		WithTimeout(20 * time.Second)
+
+	app := runner.Run()
+
+	if got := app.GetRunStatus(); got != "completed" {
+		t.Errorf("want completed, got %q — err: %s", got, app.GetErr())
+	}
+	if err := app.GetErr(); err != "" {
+		t.Errorf("unexpected infrastructure error: %s", err)
+	}
+	t.Logf("wait_timeout status: %s", app.GetStepStatus("wait_timeout"))
+}
+
+// TestE2E_EdgeCase_Branch validates a branch runbook where both branches have condition "true"
+// so both targets execute. Flow: collector form (select) → branch → target1 form → target2 form.
+func TestE2E_EdgeCase_Branch(t *testing.T) {
+	runner := e2e.NewTUITestRunner(t, "../../../gert/examples/edge-cases/edge-case-branch.runbook.yaml").
+		WithTimeout(30 * time.Second).
+		AnswerForm(map[string]any{"option": "a"}).
+		AnswerForm(map[string]any{"notes": "branch target 1 complete"}).
+		AnswerForm(map[string]any{"notes": "branch target 2 complete"})
+
+	app := runner.Run()
+
+	if got := app.GetRunStatus(); got != "completed" {
+		t.Errorf("want completed, got %q — err: %s", got, app.GetErr())
+	}
+	if err := app.GetErr(); err != "" {
+		t.Errorf("unexpected infrastructure error: %s", err)
+	}
+}
+
+// TestE2E_IncidentTriage_Unknown validates the fastest exit path in the incident-triage runbook:
+// choose "unknown" → type:end (escalated/unclassified) with no further interaction.
+func TestE2E_IncidentTriage_Unknown(t *testing.T) {
+	runner := e2e.NewTUITestRunner(t, "../../../gert/examples/incident-triage/incident-triage.runbook.yaml").
+		WithTimeout(30 * time.Second).
+		AnswerChoice("unknown")
+
+	app := runner.Run()
+
+	if got := app.GetRunStatus(); got != "completed" {
+		t.Errorf("want completed, got %q — err: %s", got, app.GetErr())
+	}
+	if err := app.GetErr(); err != "" {
+		t.Errorf("unexpected infrastructure error: %s", err)
+	}
+	t.Logf("classify_incident status: %s", app.GetStepStatus("classify_incident"))
+	t.Logf("escalate_unknown status: %s", app.GetStepStatus("escalate_unknown"))
+}
+
+// TestE2E_IncidentTriage_Database validates the database branch (inline collector + end).
+// Flow: choice "database" → collector (db_findings) → type:end.
+func TestE2E_IncidentTriage_Database(t *testing.T) {
+	runner := e2e.NewTUITestRunner(t, "../../../gert/examples/incident-triage/incident-triage.runbook.yaml").
+		WithTimeout(30 * time.Second).
+		AnswerChoice("database").
+		AnswerForm(map[string]any{
+			"db_findings": "connection pool at 95%, slow queries detected in pg_stat_activity",
+		})
+
+	app := runner.Run()
+
+	if got := app.GetRunStatus(); got != "completed" {
+		t.Errorf("want completed, got %q — err: %s", got, app.GetErr())
+	}
+	if err := app.GetErr(); err != "" {
+		t.Errorf("unexpected infrastructure error: %s", err)
+	}
+	t.Logf("check_db status: %s", app.GetStepStatus("check_db"))
 }

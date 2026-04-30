@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"sync"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/ormasoftchile/gert/pkg/engine"
@@ -14,12 +15,14 @@ import (
 // It wraps an engine.RunHandle and PromptBridge to translate engine events
 // and prompts into typed bubbletea messages.
 type LiveSession struct {
-	handle    engine.RunHandle
-	bridge    *PromptBridge
-	msgs      chan tea.Msg
-	pending   *PromptRequest
-	mu        sync.Mutex
-	subEvents <-chan engine.Event // optional: events from sub-engines
+	handle        engine.RunHandle
+	bridge        *PromptBridge
+	msgs          chan tea.Msg
+	pending       *PromptRequest
+	mu            sync.Mutex
+	subEvents     <-chan engine.Event // optional: events from sub-engines
+	stepOutputsMu sync.Mutex
+	stepOutputs   map[string]string // accumulated per step ID, protected by stepOutputsMu
 }
 
 // NewLiveSession creates a new LiveSession.
@@ -28,9 +31,10 @@ type LiveSession struct {
 // An optional subEvents channel receives events from branch/iterate sub-engines.
 func NewLiveSession(handle engine.RunHandle, bridge *PromptBridge, subEvents ...<-chan engine.Event) *LiveSession {
 	s := &LiveSession{
-		handle: handle,
-		bridge: bridge,
-		msgs:   make(chan tea.Msg, 32),
+		handle:      handle,
+		bridge:      bridge,
+		msgs:        make(chan tea.Msg, 32),
+		stepOutputs: make(map[string]string),
 	}
 	if len(subEvents) > 0 {
 		s.subEvents = subEvents[0]
@@ -51,6 +55,16 @@ func (s *LiveSession) Start(ctx context.Context) {
 			case evt, ok := <-s.handle.Events():
 				if !ok {
 					return
+				}
+				// Accumulate step output in session map (for form pre-population)
+				if evt.Kind == "step/output" {
+					if stepID, _ := evt.Payload["step_id"].(string); stepID != "" {
+						if line, _ := evt.Payload["line"].(string); line != "" {
+							s.stepOutputsMu.Lock()
+							s.stepOutputs[stepID] += line
+							s.stepOutputsMu.Unlock()
+						}
+					}
 				}
 				msg := s.translateEvent(evt)
 				if msg != nil {
@@ -110,6 +124,16 @@ func (s *LiveSession) Start(ctx context.Context) {
 				case evt, ok := <-s.subEvents:
 					if !ok {
 						return
+					}
+					// Accumulate step output in session map (for form pre-population)
+					if evt.Kind == "step/output" {
+						if stepID, _ := evt.Payload["step_id"].(string); stepID != "" {
+							if line, _ := evt.Payload["line"].(string); line != "" {
+								s.stepOutputsMu.Lock()
+								s.stepOutputs[stepID] += line
+								s.stepOutputsMu.Unlock()
+							}
+						}
 					}
 					msg := s.translateEvent(evt)
 					if msg != nil {
@@ -210,6 +234,13 @@ func (s *LiveSession) translateEvent(evt engine.Event) tea.Msg {
 	}
 }
 
+// sessionOutput returns the accumulated output for a step ID.
+func (s *LiveSession) sessionOutput(stepID string) string {
+	s.stepOutputsMu.Lock()
+	defer s.stepOutputsMu.Unlock()
+	return s.stepOutputs[stepID]
+}
+
 // translatePromptRequest converts a PromptRequest into a typed tea.Msg.
 func (s *LiveSession) translatePromptRequest(req PromptRequest) tea.Msg {
 	switch req.Kind {
@@ -240,15 +271,35 @@ func (s *LiveSession) translatePromptRequest(req PromptRequest) tea.Msg {
 
 	case "form":
 		formReq := req.Payload.(input.FormRequest)
+		
+		// Check if any fields need from_step pre-population.
+		// If so, yield briefly to let the sub-event goroutine drain any
+		// in-flight step/output events from the previous step.
+		hasFromStep := false
+		for _, f := range formReq.Fields {
+			if f.FromStep != "" {
+				hasFromStep = true
+				break
+			}
+		}
+		if hasFromStep {
+			time.Sleep(30 * time.Millisecond)
+		}
+		
 		fields := make([]FormField, len(formReq.Fields))
 		for i, f := range formReq.Fields {
+			prefill := ""
+			if f.FromStep != "" {
+				prefill = s.sessionOutput(f.FromStep)
+			}
 			fields[i] = FormField{
-				Name:     f.Name,
-				Type:     f.Type,
-				Label:    f.Label,
-				Required: f.Required,
-				Hint:     f.Hint,
-				FromStep: f.FromStep,
+				Name:         f.Name,
+				Type:         f.Type,
+				Label:        f.Label,
+				Required:     f.Required,
+				Hint:         f.Hint,
+				FromStep:     f.FromStep,
+				InitialValue: prefill,
 			}
 		}
 		return FormRequestMsg{

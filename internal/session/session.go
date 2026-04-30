@@ -94,6 +94,9 @@ type FormField struct {
 	// FromStep, when set, instructs the TUI to pre-populate this field with
 	// the captured stdout of the named preceding CLI step.
 	FromStep string
+	// InitialValue is the pre-populated value for this field (set by LiveSession
+	// when FromStep is used, to avoid race conditions).
+	InitialValue string
 }
 
 // FormRequestMsg asks the user to fill out a multi-field form.

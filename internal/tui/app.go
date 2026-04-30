@@ -102,9 +102,13 @@ m.height = msg.Height
 return m, nil
 
 case tea.KeyMsg:
-// Global quit keys (only when no interaction active)
+// Ctrl+C always quits, even during active interactions.
+if msg.Type == tea.KeyCtrlC {
+return m, tea.Quit
+}
+// q quits only when no interaction is active.
 if m.activeInteraction == nil {
-if msg.Type == tea.KeyCtrlC || (msg.Type == tea.KeyRunes && string(msg.Runes) == "q") {
+if msg.Type == tea.KeyRunes && string(msg.Runes) == "q" {
 return m, tea.Quit
 }
 }
@@ -171,7 +175,9 @@ case session.FormRequestMsg:
 // Build initial values from any FromStep annotations.
 initialValues := make(map[string]string)
 for _, field := range msg.Fields {
-if field.FromStep != "" {
+if field.InitialValue != "" {
+initialValues[field.Name] = field.InitialValue
+} else if field.FromStep != "" {
 if out, ok := m.stepOutputs[field.FromStep]; ok {
 initialValues[field.Name] = out
 }
