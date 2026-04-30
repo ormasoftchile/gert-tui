@@ -361,13 +361,34 @@ line1 = StepFailedStyle.Render(fmt.Sprintf("  ERROR: %s", m.err))
 return StatusBarStyle.Width(m.width).Render(line1 + "\n" + line2)
 }
 
-// renderLayoutWithPrompt renders the 3-panel layout with the inline prompt panel at the bottom.
+// renderLayoutWithPrompt renders the layout with the inline prompt panel at the bottom.
 func (m *TUIApp) renderLayoutWithPrompt() string {
-// Estimate prompt panel height (simple heuristic: 10 lines for interaction UI)
-promptH := 10
+// Measure the actual height needed for the interaction content:
+//   1 line: "─── Your input needed"
+//   1 line: blank separator
+//   N lines: the interaction's own View()
+//   2 lines: top + bottom border of PromptPanelStyle
+var promptH int
+if m.activeInteraction != nil {
+formView := m.activeInteraction.View()
+formLines := len(strings.Split(formView, "\n"))
+promptH = formLines + 4 // title + blank + borders
+}
+if promptH < 8 {
+promptH = 8
+}
+// Never take more than 70% of the terminal height (keep step list visible).
+maxPromptH := m.height * 70 / 100
+if maxPromptH < 8 {
+maxPromptH = 8
+}
+if promptH > maxPromptH {
+promptH = maxPromptH
+}
+
 contentH := m.height - promptH
-if contentH < 8 {
-contentH = 8
+if contentH < 6 {
+contentH = 6
 promptH = m.height - contentH
 }
 
@@ -395,11 +416,12 @@ lines = append(lines, "")
 lines = append(lines, m.activeInteraction.View())
 
 content := strings.Join(lines, "\n")
-innerH := height - 2 // subtract top + bottom border from PromptPanelStyle
+// innerH = height - 2 for the rounded border (top + bottom)
+innerH := height - 2
 if innerH < 2 {
 innerH = 2
 }
-return PromptPanelStyle.Width(width - 2).Height(innerH).MaxHeight(innerH).Render(content)
+return PromptPanelStyle.Width(width - 2).Height(innerH).Render(content)
 }
 
 // Helper methods

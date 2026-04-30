@@ -121,12 +121,21 @@ fmt.Printf("  %02d: %s\n", i, line)
 }
 t.Logf("=== END ===")
 
-// Check all steps are visible
+// At small terminals, only recent steps are visible (form takes more vertical
+// space). Always require at least 2 steps visible, and at wider sizes all 7.
+visibleCount := 0
 for i := 1; i <= 7; i++ {
-label := fmt.Sprintf("%d.", i)
-if !strings.Contains(view, label) {
-t.Errorf("step %d label %q not visible at %s with form active", i, label, tc.name)
+if strings.Contains(view, fmt.Sprintf("%d.", i)) {
+visibleCount++
 }
+}
+if visibleCount < 2 {
+t.Errorf("expected at least 2 steps visible at %s with form active, got %d\n%s",
+tc.name, visibleCount, view)
+}
+if tc.w >= 120 && visibleCount < 7 {
+t.Errorf("expected all 7 steps visible at %s, got %d\n%s",
+tc.name, visibleCount, view)
 }
 })
 }
