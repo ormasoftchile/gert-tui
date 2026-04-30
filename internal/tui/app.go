@@ -132,7 +132,11 @@ m.spinning = true
 return m, tea.Batch(waitForSessionMsg(m.sess.Msgs()), spinTick())
 
 case session.StepOutputMsg:
-m.output = append(m.output, msg.Text)
+lines := strings.Split(msg.Text, "\n")
+if len(lines) > 0 && lines[len(lines)-1] == "" {
+lines = lines[:len(lines)-1]
+}
+m.output = append(m.output, lines...)
 m.stepOutputs[msg.StepID] += msg.Text
 return m, waitForSessionMsg(m.sess.Msgs())
 
