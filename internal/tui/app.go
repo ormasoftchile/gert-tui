@@ -194,11 +194,10 @@ break
 }
 }
 if len(msg.Fields) == 1 && !hasBooleanField {
-// Pass inner content width: PromptPanelStyle is Width(m.width-2) with a 1-char-per-side
-// rounded border, so the usable inner width is m.width-4.
-m.activeInteraction = interaction.NewSingleFieldModel(msg).WithWidth(m.width - 4)
+// PromptPanelStyle: Width(m.width-2) outer, -2 rounded border, -4 Padding(0,2) → inner = m.width-8.
+m.activeInteraction = interaction.NewSingleFieldModel(msg).WithWidth(m.width - 8)
 } else {
-m.activeInteraction = interaction.NewMultiFieldFormModelWithValues(msg, initialValues).WithWidth(m.width - 4)
+m.activeInteraction = interaction.NewMultiFieldFormModelWithValues(msg, initialValues).WithWidth(m.width - 8)
 }
 return m, waitForSessionMsg(m.sess.Msgs())
 
