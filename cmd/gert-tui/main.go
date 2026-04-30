@@ -94,8 +94,17 @@ func main() {
 	sess := session.NewLiveSession(handle, bridge, subEventsCh)
 	sess.Start(ctx)
 
+	// Derive a clean display name from the runbook identifier.
+	// If the user passed a file path, strip directories and extensions.
+	displayName := *runbookName
+	if strings.Contains(displayName, "/") || strings.HasSuffix(displayName, ".yaml") {
+		displayName = filepath.Base(displayName)
+		displayName = strings.TrimSuffix(displayName, ".runbook.yaml")
+		displayName = strings.TrimSuffix(displayName, ".yaml")
+	}
+
 	// 4. Create TUI app with the session
-	app := tui.NewTUIApp(sess, *runbookName)
+	app := tui.NewTUIApp(sess, displayName)
 
 	// 5. Start bubbletea (owns the main goroutine)
 	p := tea.NewProgram(app, tea.WithAltScreen())
