@@ -256,8 +256,23 @@ return lipgloss.JoinVertical(lipgloss.Left, topRow, statusBar)
 
 // renderStepList renders the left panel with the step list.
 func (m *TUIApp) renderStepList(width, height int) string {
+// innerW is the usable content width inside the panel (subtract padding of 1 on each side).
+innerW := width - 2
+if innerW < 10 {
+innerW = 10
+}
+
+// Truncate a raw (unstyled) string to innerW runes, adding ellipsis if needed.
+truncate := func(s string) string {
+runes := []rune(s)
+if len(runes) <= innerW {
+return s
+}
+return string(runes[:innerW-1]) + "…"
+}
+
 header := []string{
-StepRunningStyle.Render(fmt.Sprintf("Runbook: %s", m.runbookName)),
+StepRunningStyle.Render(truncate(fmt.Sprintf("Runbook: %s", m.runbookName))),
 "",
 }
 
@@ -271,12 +286,13 @@ icon = StepStatusIcon(step.Status)
 }
 style := StepStatusStyle(step.Status)
 indent := strings.Repeat("  ", step.Depth)
-line := fmt.Sprintf("%s %s%d. %s", icon, indent, i+1, step.Name)
-stepLines = append(stepLines, style.Render(line))
+rawLine := truncate(fmt.Sprintf("%s %s%d. %s", icon, indent, i+1, step.Name))
+stepLines = append(stepLines, style.Render(rawLine))
 }
 
-// Available rows for step lines after header.
-// Subtract 2 for top+bottom border of the panel style.
+// Available rows for step lines: panel height minus header rows minus padding rows.
+// StepListStyle has no top/bottom border (only a right border), so no border rows.
+// Use height - len(header) - 2 as a conservative estimate (matches prior logic).
 maxStepLines := height - len(header) - 2
 if maxStepLines < 1 {
 maxStepLines = 1
@@ -287,7 +303,10 @@ stepLines = stepLines[len(stepLines)-maxStepLines:]
 }
 
 content := strings.Join(append(header, stepLines...), "\n")
-return StepListStyle.Width(width).Height(height).Render(content)
+// Height() sets minimum height (for JoinHorizontal alignment).
+// MaxHeight() ensures we never exceed the allocated rows even if content
+// somehow wraps (safety net).
+return StepListStyle.Width(width).Height(height).MaxHeight(height).Render(content)
 }
 
 // renderOutput renders the right panel with step output.
@@ -301,7 +320,7 @@ startLine = len(m.output) - height
 visibleLines := m.output[startLine:]
 content := strings.Join(visibleLines, "\n")
 
-return OutputPanelStyle.Width(width).Height(height).Render(content)
+return OutputPanelStyle.Width(width).Height(height).MaxHeight(height).Render(content)
 }
 
 // renderStatusBar renders the bottom status bar.
@@ -376,7 +395,11 @@ lines = append(lines, "")
 lines = append(lines, m.activeInteraction.View())
 
 content := strings.Join(lines, "\n")
-return PromptPanelStyle.Width(width - 2).Height(height - 2).Render(content)
+innerH := height - 2 // subtract top + bottom border from PromptPanelStyle
+if innerH < 2 {
+innerH = 2
+}
+return PromptPanelStyle.Width(width - 2).Height(innerH).MaxHeight(innerH).Render(content)
 }
 
 // Helper methods

@@ -26,6 +26,8 @@ type TUITestRunner struct {
 	answers     []PromptAnswer // queue of scripted answers
 	answerIdx   int
 	timeout     time.Duration
+	width       int
+	height      int
 }
 
 // NewTUITestRunner creates a new E2E test runner for the given runbook
@@ -34,7 +36,16 @@ func NewTUITestRunner(t *testing.T, runbookPath string) *TUITestRunner {
 		t:           t,
 		runbookPath: runbookPath,
 		timeout:     30 * time.Second,
+		width:       120,
+		height:      40,
 	}
+}
+
+// WithSize sets the terminal size for the test run.
+func (r *TUITestRunner) WithSize(w, h int) *TUITestRunner {
+	r.width = w
+	r.height = h
+	return r
 }
 
 // WithTimeout sets the overall test timeout
@@ -96,7 +107,7 @@ func (r *TUITestRunner) Run() *tui.TUIApp {
 	app := tui.NewTUIApp(sess, "e2e-test")
 
 	// Size it (standard terminal size for testing)
-	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	m, _ := app.Update(tea.WindowSizeMsg{Width: r.width, Height: r.height})
 	app = m.(*tui.TUIApp)
 
 	// 4. Start the session (kicks off engine goroutines)
