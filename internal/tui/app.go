@@ -156,12 +156,14 @@ return m, waitForSessionMsg(m.sess.Msgs())
 
 case session.RunCompletedMsg:
 m.status = "completed"
-return m, tea.Quit
+m.spinning = false
+return m, nil
 
 case session.RunFailedMsg:
 m.status = "failed"
 m.err = msg.Reason
-return m, tea.Quit
+m.spinning = false
+return m, nil
 
 // --- interaction requests ---
 case session.ChoiceRequestMsg:
@@ -354,6 +356,12 @@ stepCount,
 m.status)
 
 line2 := "  q: quit  │  ↑↓: scroll   │  ?: help"
+
+if m.status == "completed" {
+line2 = "  ✓ Run complete — press q to exit"
+} else if m.status == "failed" {
+line2 = "  ✗ Run failed — press q to exit"
+}
 
 if m.err != "" {
 line1 = StepFailedStyle.Render(fmt.Sprintf("  ERROR: %s", m.err))

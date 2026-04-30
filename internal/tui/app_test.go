@@ -203,20 +203,21 @@ func TestApp_RunCompletedIssuesQuit(t *testing.T) {
 	app := newTestAppWithSession(script)
 	
 	// Send RunCompletedMsg
-	app, cmd := sendMsg(app, session.RunCompletedMsg{})
+	app, _ = sendMsg(app, session.RunCompletedMsg{})
 	
 	if got := app.GetRunStatus(); got != "completed" {
 		t.Errorf("want run status=completed, got %q", got)
 	}
 	
+	// Run completed should NOT quit immediately — user must press q.
+	// Verify that pressing q now quits.
+	_, cmd := sendMsg(app, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
 	if cmd == nil {
-		t.Fatal("expected a cmd after RunCompletedMsg, got nil")
+		t.Fatal("expected a cmd after pressing q, got nil")
 	}
-	
-	// The cmd should return tea.QuitMsg
 	msg := cmd()
 	if _, ok := msg.(tea.QuitMsg); !ok {
-		t.Errorf("expected tea.QuitMsg, got %T", msg)
+		t.Errorf("expected tea.QuitMsg after q, got %T", msg)
 	}
 }
 
