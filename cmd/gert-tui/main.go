@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"os"
@@ -77,6 +78,7 @@ func main() {
 		RunbookFS:      embeddedFS,
 		RunbookName:    embeddedName,
 		Client:         "tui",
+		Output:         io.Discard,
 		PromptProvider: bridge,
 		OnSubEvent: func(evt engine.Event) {
 			select {
