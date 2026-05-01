@@ -1,6 +1,7 @@
 package session
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -215,4 +216,72 @@ func TestNodesInsertionOrder(t *testing.T) {
 			t.Fatalf("insertion order violated at index %d: got %s, want %s", i, id, expected[i])
 		}
 	}
+}
+
+func TestFocusedOutputChangesWithFocus(t *testing.T) {
+g := NewRunGraph()
+g.AddNode(RunNode{ID: "a", Name: "Alpha"})
+g.AddNode(RunNode{ID: "b", Name: "Beta"})
+g.Apply(NodeEvent{NodeID: "a", Output: "alpha output"})
+g.Apply(NodeEvent{NodeID: "b", Output: "beta output"})
+
+// Unfocused: all outputs in aggregate
+all := g.FocusedOutput()
+if !strings.Contains(all, "alpha output") || !strings.Contains(all, "beta output") {
+t.Fatalf("unfocused: expected both outputs, got: %q", all)
+}
+
+// Focus a: only alpha output
+g.Focus("a")
+focused := g.FocusedOutput()
+if !strings.Contains(focused, "alpha output") {
+t.Errorf("focused on a: expected alpha output, got %q", focused)
+}
+if strings.Contains(focused, "beta output") {
+t.Errorf("focused on a: should NOT contain beta output, got %q", focused)
+}
+
+// Focus b: only beta output
+g.Focus("b")
+focused = g.FocusedOutput()
+if !strings.Contains(focused, "beta output") {
+t.Errorf("focused on b: expected beta output, got %q", focused)
+}
+if strings.Contains(focused, "alpha output") {
+t.Errorf("focused on b: should NOT contain alpha output, got %q", focused)
+}
+
+// Unfocus: back to all
+g.Unfocus()
+all2 := g.FocusedOutput()
+if !strings.Contains(all2, "alpha output") || !strings.Contains(all2, "beta output") {
+t.Fatalf("after unfocus: expected both outputs again, got: %q", all2)
+}
+}
+
+func TestFocusCycleIndexNavigation(t *testing.T) {
+g := NewRunGraph()
+ids := []string{"s1", "s2", "s3"}
+for _, id := range ids {
+g.AddNode(RunNode{ID: id, Name: id})
+g.Apply(NodeEvent{NodeID: id, Output: "output of " + id})
+}
+
+// Simulate ↓ navigation: focus s1, s2, s3 in sequence
+for i, id := range ids {
+g.Focus(id)
+if g.Focused() == nil || g.Focused().ID != id {
+t.Errorf("step %d: expected focused=%s, got=%v", i, id, g.Focused())
+}
+out := g.FocusedOutput()
+if !strings.Contains(out, "output of "+id) {
+t.Errorf("step %d: focused output missing expected content, got: %q", i, out)
+}
+}
+
+// Unfocus and verify aggregate
+g.Unfocus()
+if g.Focused() != nil {
+t.Error("expected nil after Unfocus")
+}
 }

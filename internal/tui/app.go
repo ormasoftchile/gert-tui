@@ -47,6 +47,10 @@ spinning     bool // true when a step is running
 status         string // "running" | "completed" | "failed"
 err            string
 lastFormPrompt string // prompt text of the most recent FormRequestMsg
+
+// focusedStepIdx is the index into m.graph.Nodes() of the currently focused step.
+// -1 means no step is focused (show aggregate output).
+focusedStepIdx int
 }
 
 // StepView is a display-friendly representation of a step.
@@ -76,6 +80,7 @@ activeInteraction: nil,
 status:            "running",
 width:             80,
 height:            24,
+focusedStepIdx:    -1,
 }
 }
 
@@ -115,6 +120,35 @@ return m, tea.Quit
 if m.activeInteraction == nil {
 if msg.Type == tea.KeyRunes && string(msg.Runes) == "q" {
 return m, tea.Quit
+}
+}
+// Step focus navigation — only when run is completed and no interaction is active.
+if m.status == "completed" && m.activeInteraction == nil {
+nodes := m.graph.Nodes()
+n := len(nodes)
+if n > 0 {
+switch {
+case msg.Type == tea.KeyUp || (msg.Type == tea.KeyRunes && string(msg.Runes) == "k"):
+if m.focusedStepIdx <= 0 {
+m.focusedStepIdx = n - 1
+} else {
+m.focusedStepIdx--
+}
+m.graph.Focus(nodes[m.focusedStepIdx].ID)
+return m, nil
+case msg.Type == tea.KeyDown || (msg.Type == tea.KeyRunes && string(msg.Runes) == "j"):
+if m.focusedStepIdx < 0 || m.focusedStepIdx >= n-1 {
+m.focusedStepIdx = 0
+} else {
+m.focusedStepIdx++
+}
+m.graph.Focus(nodes[m.focusedStepIdx].ID)
+return m, nil
+case msg.Type == tea.KeyEsc:
+m.focusedStepIdx = -1
+m.graph.Unfocus()
+return m, nil
+}
 }
 }
 // Delegate to active interaction
@@ -312,7 +346,12 @@ icon = StepStatusIcon(step.Status)
 style := StepStatusStyle(step.Status)
 indent := strings.Repeat("  ", step.Depth)
 rawLine := truncate(fmt.Sprintf("%s %s%d. %s", icon, indent, i+1, step.Name))
-stepLines = append(stepLines, style.Render(rawLine))
+line := style.Render(rawLine)
+// Highlight the focused step with bold+underline and a ▶ prefix.
+if m.focusedStepIdx >= 0 && i == m.focusedStepIdx {
+line = lipgloss.NewStyle().Bold(true).Underline(true).Render("▶ " + rawLine)
+}
+stepLines = append(stepLines, line)
 }
 
 // Available rows for step lines: panel height minus header rows minus padding rows.
@@ -335,14 +374,18 @@ return StepListStyle.Width(width).Height(height).MaxHeight(height).Render(conten
 }
 
 // renderOutput renders the right panel with step output.
+// Uses the RunGraph's focused output: shows a single step's output when focused,
+// or all step outputs aggregated when unfocused.
 func (m *TUIApp) renderOutput(width, height int) string {
+raw := m.graph.FocusedOutput()
+lines := strings.Split(raw, "\n")
+
 // Show last N lines that fit
 startLine := 0
-if len(m.output) > height {
-startLine = len(m.output) - height
+if len(lines) > height {
+startLine = len(lines) - height
 }
-
-visibleLines := m.output[startLine:]
+visibleLines := lines[startLine:]
 content := strings.Join(visibleLines, "\n")
 
 return OutputPanelStyle.Width(width).Height(height).MaxHeight(height).Render(content)
@@ -380,7 +423,11 @@ m.status)
 line2 := "  q: quit  │  ↑↓: scroll   │  ?: help"
 
 if m.status == "completed" {
-line2 = "  ✓ Run complete — press q to exit"
+if m.focusedStepIdx >= 0 {
+line2 = "  ✓ Run complete — ↑↓ navigate steps  │  Esc: show all  │  q: quit"
+} else {
+line2 = "  ✓ Run complete — ↑↓ to navigate steps  │  q: quit"
+}
 } else if m.status == "failed" {
 line2 = "  ✗ Run failed — press q to exit"
 }

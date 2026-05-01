@@ -909,3 +909,24 @@ ok  github.com/ormasoftchile/gert-tui/internal/e2e1.710s
 - `internal/e2e/tui_e2e_test.go` (156 lines)
 
 **Next:** Roy integrates real gert engine into `runner.go`, replacing the stub implementation. Tests will then validate full end-to-end runbook execution with auto-answered prompts.
+
+## Learnings
+
+### 2026-05-xx: Focus navigation tests (RunGraph + E2E)
+
+**Task:** Add tests for post-completion step-focus navigation.
+
+**What was done:**
+1. Created `/Volumes/Projects/gert/examples/nav-test/nav-test.runbook.yaml` — 3 CLI steps echoing unique strings (ALPHA/BETA/GAMMA_UNIQUE_OUTPUT_XYZ). No prompts, no branching.
+2. Appended `TestFocusedOutputChangesWithFocus` and `TestFocusCycleIndexNavigation` to `internal/session/navigation_test.go` — both pass with `-race`.
+3. Appended `TestE2E_PostCompletionNavigation` to `internal/e2e/tui_e2e_test.go` — will compile once Roy adds `FocusStep`/`UnfocusStep`/`GetFocusedOutput` to `TUIApp` in `testing.go`.
+
+**Key corrections vs. spec:**
+- `NodeEvent` uses `NodeID` not `ID` — adjusted in tests.
+- `navigation_test.go` is `package session` (not `package session_test`) — no `session.` qualifier needed; also added `"strings"` import.
+- E2E file is `package e2e_test` and already imports `strings`/`time`/`e2e` — test appended cleanly.
+
+**Files changed:**
+- `internal/session/navigation_test.go` (appended 2 tests + added "strings" import)
+- `internal/e2e/tui_e2e_test.go` (appended 1 E2E test)
+- `/Volumes/Projects/gert/examples/nav-test/nav-test.runbook.yaml` (created)

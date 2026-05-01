@@ -374,3 +374,73 @@ func TestE2E_IncidentTriage_Database(t *testing.T) {
 	}
 	t.Logf("check_db status: %s", app.GetStepStatus("check_db"))
 }
+
+// TestE2E_PostCompletionNavigation validates that after a runbook completes,
+// the harness FocusStep/UnfocusStep/GetFocusedOutput API works correctly:
+// each focused step shows only its own output, unfocused shows all.
+func TestE2E_PostCompletionNavigation(t *testing.T) {
+runner := e2e.NewTUITestRunner(t, "../../../gert/examples/nav-test/nav-test.runbook.yaml").
+WithTimeout(30 * time.Second)
+
+app := runner.Run()
+
+// Run must complete cleanly
+if got := app.GetRunStatus(); got != "completed" {
+t.Fatalf("want completed, got %q — err: %s", got, app.GetErr())
+}
+
+// All three steps must be registered in the graph
+for _, id := range []string{"step_alpha", "step_beta", "step_gamma"} {
+if status := app.GetStepStatus(id); status == "" {
+t.Errorf("step %q not found in graph", id)
+}
+}
+
+// Unfocused: aggregate output contains all three unique strings
+allOut := app.GetFocusedOutput()
+for _, marker := range []string{"ALPHA_UNIQUE_OUTPUT_XYZ", "BETA_UNIQUE_OUTPUT_XYZ", "GAMMA_UNIQUE_OUTPUT_XYZ"} {
+if !strings.Contains(allOut, marker) {
+t.Errorf("unfocused output missing %q\nfull output:\n%s", marker, allOut)
+}
+}
+
+// Focus step_alpha: only ALPHA visible
+app.FocusStep("step_alpha")
+alphaOut := app.GetFocusedOutput()
+if !strings.Contains(alphaOut, "ALPHA_UNIQUE_OUTPUT_XYZ") {
+t.Errorf("focused on step_alpha: missing ALPHA marker\nout: %s", alphaOut)
+}
+if strings.Contains(alphaOut, "BETA_UNIQUE_OUTPUT_XYZ") || strings.Contains(alphaOut, "GAMMA_UNIQUE_OUTPUT_XYZ") {
+t.Errorf("focused on step_alpha: should NOT contain other markers\nout: %s", alphaOut)
+}
+
+// Focus step_beta: only BETA visible
+app.FocusStep("step_beta")
+betaOut := app.GetFocusedOutput()
+if !strings.Contains(betaOut, "BETA_UNIQUE_OUTPUT_XYZ") {
+t.Errorf("focused on step_beta: missing BETA marker\nout: %s", betaOut)
+}
+if strings.Contains(betaOut, "ALPHA_UNIQUE_OUTPUT_XYZ") || strings.Contains(betaOut, "GAMMA_UNIQUE_OUTPUT_XYZ") {
+t.Errorf("focused on step_beta: should NOT contain other markers\nout: %s", betaOut)
+}
+
+// Focus step_gamma: only GAMMA visible
+app.FocusStep("step_gamma")
+gammaOut := app.GetFocusedOutput()
+if !strings.Contains(gammaOut, "GAMMA_UNIQUE_OUTPUT_XYZ") {
+t.Errorf("focused on step_gamma: missing GAMMA marker\nout: %s", gammaOut)
+}
+
+// Unfocus: back to all markers
+app.UnfocusStep()
+allOut2 := app.GetFocusedOutput()
+for _, marker := range []string{"ALPHA_UNIQUE_OUTPUT_XYZ", "BETA_UNIQUE_OUTPUT_XYZ", "GAMMA_UNIQUE_OUTPUT_XYZ"} {
+if !strings.Contains(allOut2, marker) {
+t.Errorf("after unfocus: output missing %q\nfull output:\n%s", marker, allOut2)
+}
+}
+
+t.Logf("step_alpha status: %s", app.GetStepStatus("step_alpha"))
+t.Logf("step_beta status: %s", app.GetStepStatus("step_beta"))
+t.Logf("step_gamma status: %s", app.GetStepStatus("step_gamma"))
+}

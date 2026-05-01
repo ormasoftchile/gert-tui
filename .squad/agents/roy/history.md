@@ -858,3 +858,25 @@ Added to `internal/tui/integration_test.go`:
 - Tab/ShiftTab retained for inter-field navigation; Up/Down captured within boolean field
 - `MultiFieldFormModel` always used when any field is boolean (single-field boolean form bypasses `SingleFieldModel`)
 - Values submitted as string `"true"` / `"false"` (consistent with `map[string]any` values map)
+
+## 2026-04-30: Focus Navigation — Step-level Output Browsing
+
+**Task:** Implement keyboard focus navigation for completed runs, wiring RunGraph.FocusedOutput() into renderOutput().
+
+**Files Changed:**
+- `internal/tui/app.go`:
+  - Added `focusedStepIdx int` field to `TUIApp` (initialized to `-1`)
+  - `Update()`: Added ↑/k, ↓/j, Esc navigation when `status == "completed"` and no active interaction
+  - `renderOutput()`: Now uses `m.graph.FocusedOutput()` instead of flat `m.output` buffer
+  - `renderStepList()`: Highlights focused step with bold+underline + `▶` prefix
+  - `renderStatusBar()`: Shows `↑↓ navigate steps │ Esc: show all │ q: quit` when focused, `↑↓ to navigate steps │ q: quit` when completed but unfocused
+- `internal/tui/testing.go`:
+  - Added `FocusStep(id string)`, `UnfocusStep()`, `GetFocusedOutput() string` harness accessors
+
+**Patterns Discovered:**
+- `m.output` (flat global buffer) is kept intact for backward compat (`GetStepOutput` still returns it)
+- `m.graph.FocusedOutput()` provides the correct per-step or aggregate output view
+- Navigation wraps: ↑ from index 0 goes to last; ↓ from last goes to 0; ↓ from -1 goes to 0
+- Step focus highlight uses an inline `lipgloss.NewStyle()` — avoids adding a permanent style to styles.go for a single-use interactive state
+
+**Tests:** All 19 session tests + all TUI tests pass (`go test ./internal/tui/... ./internal/session/... -race -count=1`)

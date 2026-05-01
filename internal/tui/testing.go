@@ -128,6 +128,23 @@ return ""
 // IsRunCompleted returns true when the run has completed successfully.
 func (a *TUIApp) IsRunCompleted() bool { return a.status == "completed" }
 
+// FocusStep sets the focused step in the RunGraph.
+// Used in tests to simulate the user navigating to a step after completion.
+func (m *TUIApp) FocusStep(id string) {
+	m.graph.Focus(id)
+}
+
+// UnfocusStep clears step focus.
+func (m *TUIApp) UnfocusStep() {
+	m.graph.Unfocus()
+}
+
+// GetFocusedOutput returns the output for the focused step,
+// or all step outputs concatenated (with separators) when unfocused.
+func (m *TUIApp) GetFocusedOutput() string {
+	return m.graph.FocusedOutput()
+}
+
 // GetLastFormPrompt returns the prompt text of the most recently shown form.
 // Tests use this to assert on the content of collector/form steps.
 func (m *TUIApp) GetLastFormPrompt() string { return m.lastFormPrompt }
