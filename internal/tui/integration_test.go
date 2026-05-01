@@ -436,6 +436,219 @@ t.Errorf("after second Space: want %q, got %q", "true", got)
 }
 }
 
+// TestTUI_EdgeCaseBranch_OptionA verifies the edge-case-branch flow when the user
+// selects Option A. The select field must render as a navigable list (not free text),
+// and selecting option A must route to the Target 1 path (not Target 2).
+//
+// Script mirrors what the gert engine sends for edge-case-branch.runbook.yaml with option="a":
+//  1. decision_step — collector with type:select field (option A / option B)
+//  2. branch selects Target 1 path → invoke_target_1 starts
+//  3. target_1_step — collector with text notes field
+//  4. RunCompleted
+//
+// Key assertions:
+//   - Form interaction kind is "form" (not "choice" or raw text)
+//   - Active form field "option" starts at index 0 → value "a"
+//   - After submitting "a", the next form is for target_1_step (not target_2_step)
+//   - Final response Values["option"] == "a"
+func TestTUI_EdgeCaseBranch_OptionA(t *testing.T) {
+	script := session.NewScript().
+		EmitStepStarted("decision_step", "Decision Point", "collector").
+		AskForm("decision_step", "Choose option A or B to proceed.", []session.FormField{
+			{
+				Name:     "option",
+				Type:     "select",
+				Label:    "Choose option",
+				Required: true,
+				Options: []session.ChoiceOption{
+					{Value: "a", Label: "Option A"},
+					{Value: "b", Label: "Option B"},
+				},
+			},
+		}).
+		EmitStepCompleted("decision_step").
+		EmitStepStarted("invoke_target_1", "Execute Target 1", "include").
+		EmitStepStarted("target_1_step", "Target Branch 1", "collector").
+		AskForm("target_1_step", "This is the first branch target.", []session.FormField{
+			{Name: "notes", Type: "text", Label: "Notes", Required: false},
+		}).
+		EmitStepCompleted("target_1_step").
+		EmitStepCompleted("invoke_target_1").
+		EmitRunCompleted()
+
+	fake := session.NewFakeSession(script)
+	app := tui.NewTUIApp(fake, "edge-case-branch")
+	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	app = m.(*tui.TUIApp)
+	fake.Start(context.Background())
+
+	// Drain until decision_step form is active.
+	app = drainUntil(t, app, fake, func(a *tui.TUIApp) bool {
+		return a.HasActiveInteraction() && a.GetActiveInteractionKind() == "form"
+	}, 5*time.Second)
+
+	if !app.HasActiveInteraction() {
+		t.Fatal("expected active form interaction for decision_step")
+	}
+
+	// The select field must default to index 0 → value "a" (Option A).
+	// This verifies it's a navigable select, not free text.
+	if got := app.GetActiveFormFieldValue("option"); got != "a" {
+		t.Errorf("select field default: want %q (Option A), got %q", "a", got)
+	}
+
+	// Submit without moving — selects Option A (value "a").
+	app, cmd := sendKey(app, tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd != nil {
+		result := cmd()
+		if dm, ok := result.(interaction.DoneMsg); ok {
+			m2, _ := app.Update(dm)
+			app = m2.(*tui.TUIApp)
+		}
+	}
+
+	// Verify first response: option == "a"
+	responses := fake.Responses()
+	if len(responses) == 0 {
+		t.Fatal("expected response after submitting decision_step form")
+	}
+	if responses[0].Kind != "form" {
+		t.Errorf("want response[0] kind=form, got %q", responses[0].Kind)
+	}
+	if responses[0].Values["option"] != "a" {
+		t.Errorf("want option='a' (Target 1 path), got %v", responses[0].Values["option"])
+	}
+
+	// Drain until target_1_step form is active (not target_2_step).
+	app = drainUntil(t, app, fake, func(a *tui.TUIApp) bool {
+		return a.HasActiveInteraction() && a.GetActiveInteractionKind() == "form"
+	}, 5*time.Second)
+
+	if !app.HasActiveInteraction() {
+		t.Fatal("expected target_1_step form — Target 1 branch should be active")
+	}
+
+	// Submit notes (empty is fine — field is not required).
+	app, cmd = sendKey(app, tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd != nil {
+		result := cmd()
+		if dm, ok := result.(interaction.DoneMsg); ok {
+			m2, _ := app.Update(dm)
+			app = m2.(*tui.TUIApp)
+		}
+	}
+
+	// Drain until RunCompleted.
+	app = drainUntil(t, app, fake, func(a *tui.TUIApp) bool {
+		return a.IsRunCompleted()
+	}, 5*time.Second)
+
+	if !app.IsRunCompleted() {
+		t.Errorf("expected run completed after Target 1 path, status=%q", app.GetRunStatus())
+	}
+}
+
+// TestTUI_EdgeCaseBranch_OptionB verifies the edge-case-branch flow when the user
+// selects Option B. Pressing Down moves the select cursor to index 1 → value "b",
+// and the Target 2 path executes (not Target 1).
+func TestTUI_EdgeCaseBranch_OptionB(t *testing.T) {
+	script := session.NewScript().
+		EmitStepStarted("decision_step", "Decision Point", "collector").
+		AskForm("decision_step", "Choose option A or B to proceed.", []session.FormField{
+			{
+				Name:     "option",
+				Type:     "select",
+				Label:    "Choose option",
+				Required: true,
+				Options: []session.ChoiceOption{
+					{Value: "a", Label: "Option A"},
+					{Value: "b", Label: "Option B"},
+				},
+			},
+		}).
+		EmitStepCompleted("decision_step").
+		EmitStepStarted("invoke_target_2", "Execute Target 2", "include").
+		EmitStepStarted("target_2_step", "Target Branch 2", "collector").
+		AskForm("target_2_step", "This is the second branch target.", []session.FormField{
+			{Name: "notes", Type: "text", Label: "Notes", Required: false},
+		}).
+		EmitStepCompleted("target_2_step").
+		EmitStepCompleted("invoke_target_2").
+		EmitRunCompleted()
+
+	fake := session.NewFakeSession(script)
+	app := tui.NewTUIApp(fake, "edge-case-branch")
+	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	app = m.(*tui.TUIApp)
+	fake.Start(context.Background())
+
+	// Drain until decision_step form is active.
+	app = drainUntil(t, app, fake, func(a *tui.TUIApp) bool {
+		return a.HasActiveInteraction() && a.GetActiveInteractionKind() == "form"
+	}, 5*time.Second)
+
+	if !app.HasActiveInteraction() {
+		t.Fatal("expected active form interaction for decision_step")
+	}
+
+	// Default is Option A (index 0). Press Down to move to Option B (index 1).
+	app, _ = sendKey(app, tea.KeyMsg{Type: tea.KeyDown})
+
+	if got := app.GetActiveFormFieldValue("option"); got != "b" {
+		t.Errorf("after Down: want %q (Option B), got %q", "b", got)
+	}
+
+	// Submit — selects Option B (value "b").
+	app, cmd := sendKey(app, tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd != nil {
+		result := cmd()
+		if dm, ok := result.(interaction.DoneMsg); ok {
+			m2, _ := app.Update(dm)
+			app = m2.(*tui.TUIApp)
+		}
+	}
+
+	// Verify first response: option == "b"
+	responses := fake.Responses()
+	if len(responses) == 0 {
+		t.Fatal("expected response after submitting decision_step form")
+	}
+	if responses[0].Kind != "form" {
+		t.Errorf("want response[0] kind=form, got %q", responses[0].Kind)
+	}
+	if responses[0].Values["option"] != "b" {
+		t.Errorf("want option='b' (Target 2 path), got %v", responses[0].Values["option"])
+	}
+
+	// Drain until target_2_step form is active (not target_1_step).
+	app = drainUntil(t, app, fake, func(a *tui.TUIApp) bool {
+		return a.HasActiveInteraction() && a.GetActiveInteractionKind() == "form"
+	}, 5*time.Second)
+
+	if !app.HasActiveInteraction() {
+		t.Fatal("expected target_2_step form — Target 2 branch should be active")
+	}
+
+	// Submit notes (empty is fine — field is not required).
+	app, cmd = sendKey(app, tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd != nil {
+		result := cmd()
+		if dm, ok := result.(interaction.DoneMsg); ok {
+			m2, _ := app.Update(dm)
+			app = m2.(*tui.TUIApp)
+		}
+	}
+
+	// Drain until RunCompleted.
+	app = drainUntil(t, app, fake, func(a *tui.TUIApp) bool {
+		return a.IsRunCompleted()
+	}, 5*time.Second)
+
+	if !app.IsRunCompleted() {
+		t.Errorf("expected run completed after Target 2 path, status=%q", app.GetRunStatus())
+	}
+}
+
 // TestMultiForm_BooleanFieldDefaultsTrue verifies the model-level boolean default
 // without going through TUIApp.
 func TestMultiForm_BooleanFieldDefaultsTrue(t *testing.T) {
