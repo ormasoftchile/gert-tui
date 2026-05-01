@@ -171,15 +171,14 @@ func TestE2E_SimpleHealthCheck(t *testing.T) {
 	}
 }
 
-// TestE2E_CollectHealth validates the iterate + accumulate + child-include example.
-// Flow: iterate over 3 services → each runs check-service child → accumulate report → collector form.
-// Asserts: all 3 service hostnames appear in the report prompt shown to the user.
+// TestE2E_CollectHealth validates the iterate + accumulate + child-include + branch + display example.
+// Flow: iterate over 2 hosts (registry.npmjs.org, github.com) → each runs check-service child →
+// accumulate report → branch on errors → display result → type:end.
+// Asserts: both hostnames appear in the rendered output, iterate ran twice, run completes.
 func TestE2E_CollectHealth(t *testing.T) {
 	runner := e2e.NewTUITestRunner(t, "../../../gert/examples/collect-health/collect-health.runbook.yaml").
-		WithTimeout(90 * time.Second).
-		AnswerForm(map[string]any{
-			"next_steps": "all services checked — report reviewed",
-		})
+		WithTimeout(90 * time.Second)
+	// No form answers needed — runbook ends with display steps + type:end.
 
 	app := runner.Run()
 
@@ -190,17 +189,21 @@ func TestE2E_CollectHealth(t *testing.T) {
 		t.Errorf("unexpected infrastructure error: %s", err)
 	}
 
-	// The report prompt must contain all 3 service hostnames, proving that
-	// the iterate ran 3 times (not once with the var name as a literal).
-	prompt := app.GetLastFormPrompt()
-	for _, host := range []string{"api.east.contoso.com", "api.west.contoso.com", "api.eu.contoso.com"} {
-		if !strings.Contains(prompt, host) {
-			t.Errorf("report prompt missing host %q — got prompt:\n%s", host, prompt)
+	// The iterate ran over 2 hosts; check_host appears twice (once per host).
+	if got := app.GetStepCount("check_host"); got < 2 {
+		t.Errorf("expected at least 2 check_host iterations, got %d", got)
+	}
+
+	// Both hostnames must appear in the accumulated output written to the display step.
+	output := strings.Join(app.GetStepOutput(""), "\n")
+	for _, host := range []string{"registry.npmjs.org", "github.com"} {
+		if !strings.Contains(output, host) {
+			t.Errorf("output missing host %q", host)
 		}
 	}
 
-	t.Logf("collect_health_loop status: %s", app.GetStepStatus("collect_health_loop"))
-	t.Logf("show_report status: %s", app.GetStepStatus("show_report"))
+	t.Logf("check_loop status: %s", app.GetStepStatus("check_loop"))
+	t.Logf("show_result status: %s", app.GetStepStatus("show_result"))
 }
 
 // TestE2E_CollectHealthParallel validates the parallel iterate + collect + join example.
