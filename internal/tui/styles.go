@@ -53,6 +53,10 @@ var (
 	StepSkippedStyle = lipgloss.NewStyle().
 				Foreground(ColorOverlay0).
 				Italic(true)
+
+	StepSelectedStyle = lipgloss.NewStyle().
+				Foreground(ColorMauve).
+				Bold(true)
 )
 
 // Prompt styles
