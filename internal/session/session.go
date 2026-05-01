@@ -87,10 +87,12 @@ type DecisionRequestMsg struct {
 // FormField describes one field in a form request.
 type FormField struct {
 	Name     string
-	Type     string // "text" (default) or "boolean"
+	Type     string // "text" (default), "boolean", or "select"
 	Label    string
 	Required bool
 	Hint     string
+	// Options is populated for Type=="select" fields.
+	Options []ChoiceOption
 	// FromStep, when set, instructs the TUI to pre-populate this field with
 	// the captured stdout of the named preceding CLI step.
 	FromStep string

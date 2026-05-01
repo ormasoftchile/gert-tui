@@ -359,3 +359,131 @@ func TestMultiFieldForm_ShiftTabAtFirstFieldWraps(t *testing.T) {
 		t.Errorf("after ShiftTab at first field: activeIdx = %d, want 1 (wrap)", mf.activeIdx)
 	}
 }
+
+func makeSelectField(name, label string, options []session.ChoiceOption) session.FormField {
+return session.FormField{
+Name:     name,
+Label:    label,
+Type:     "select",
+Required: true,
+Options:  options,
+}
+}
+
+func TestMultiFieldForm_SelectField_DefaultsToFirstOption(t *testing.T) {
+opts := []session.ChoiceOption{
+{Label: "Option A", Value: "a"},
+{Label: "Option B", Value: "b"},
+}
+msg := session.FormRequestMsg{
+StepID: "step1",
+Prompt: "Choose",
+Fields: []session.FormField{makeSelectField("opt", "Choose option", opts)},
+}
+m := NewMultiFieldFormModel(msg)
+
+if got := m.FieldValue("opt"); got != "a" {
+t.Errorf("default value = %q, want %q", got, "a")
+}
+if got := m.selectIdxs["opt"]; got != 0 {
+t.Errorf("selectIdxs[opt] = %d, want 0", got)
+}
+}
+
+func TestMultiFieldForm_SelectField_DownMovesSelection(t *testing.T) {
+opts := []session.ChoiceOption{
+{Label: "Option A", Value: "a"},
+{Label: "Option B", Value: "b"},
+{Label: "Option C", Value: "c"},
+}
+msg := session.FormRequestMsg{
+StepID: "step1",
+Prompt: "Choose",
+Fields: []session.FormField{makeSelectField("opt", "Choose option", opts)},
+}
+var m tea.Model = NewMultiFieldFormModel(msg)
+
+m, _ = sendKey(m, tea.KeyDown)
+mf := toMultiForm(m)
+if got := mf.FieldValue("opt"); got != "b" {
+t.Errorf("after down: value = %q, want %q", got, "b")
+}
+if got := mf.selectIdxs["opt"]; got != 1 {
+t.Errorf("after down: selectIdxs = %d, want 1", got)
+}
+}
+
+func TestMultiFieldForm_SelectField_UpAtTopDoesNotWrap(t *testing.T) {
+opts := []session.ChoiceOption{
+{Label: "Option A", Value: "a"},
+{Label: "Option B", Value: "b"},
+}
+msg := session.FormRequestMsg{
+StepID: "step1",
+Prompt: "Choose",
+Fields: []session.FormField{makeSelectField("opt", "Choose option", opts)},
+}
+var m tea.Model = NewMultiFieldFormModel(msg)
+
+m, _ = sendKey(m, tea.KeyUp)
+mf := toMultiForm(m)
+if got := mf.FieldValue("opt"); got != "a" {
+t.Errorf("up at top: value = %q, want still %q", got, "a")
+}
+}
+
+func TestMultiFieldForm_SelectField_EnterSubmitsValue(t *testing.T) {
+opts := []session.ChoiceOption{
+{Label: "Option A", Value: "a"},
+{Label: "Option B", Value: "b"},
+}
+msg := session.FormRequestMsg{
+StepID: "step1",
+Prompt: "Choose",
+Fields: []session.FormField{makeSelectField("opt", "Choose option", opts)},
+}
+var m tea.Model = NewMultiFieldFormModel(msg)
+
+// Move down to Option B, then submit
+m, _ = sendKey(m, tea.KeyDown)
+_, cmd := sendKey(m, tea.KeyEnter)
+if cmd == nil {
+t.Fatal("expected a DoneMsg cmd after Enter")
+}
+result := cmd()
+done, ok := result.(DoneMsg)
+if !ok {
+t.Fatalf("expected DoneMsg, got %T", result)
+}
+if done.Response.Kind != "form" {
+t.Errorf("response kind = %q, want %q", done.Response.Kind, "form")
+}
+if got := done.Response.Values["opt"]; got != "b" {
+t.Errorf("submitted value = %q, want %q", got, "b")
+}
+}
+
+func TestMultiFieldForm_SelectField_ViewShowsOptions(t *testing.T) {
+opts := []session.ChoiceOption{
+{Label: "Option A", Value: "a"},
+{Label: "Option B", Value: "b"},
+}
+msg := session.FormRequestMsg{
+StepID: "step1",
+Prompt: "Choose",
+Fields: []session.FormField{makeSelectField("opt", "Choose option", opts)},
+}
+m := NewMultiFieldFormModel(msg)
+view := m.View()
+
+if !contains(view, "Option A") {
+t.Error("view missing 'Option A'")
+}
+if !contains(view, "Option B") {
+t.Error("view missing 'Option B'")
+}
+if !contains(view, "▸") {
+t.Error("view missing cursor indicator ▸")
+}
+}
+

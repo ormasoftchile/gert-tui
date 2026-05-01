@@ -243,15 +243,18 @@ initialValues[field.Name] = out
 }
 }
 }
-// Use MultiFieldFormModel when: multiple fields, OR any field is boolean.
+// Use MultiFieldFormModel when: multiple fields, any boolean field, or any select field.
 hasBooleanField := false
+hasSelectField := false
 for _, f := range msg.Fields {
 if f.Type == "boolean" {
 hasBooleanField = true
-break
+}
+if f.Type == "select" {
+hasSelectField = true
 }
 }
-if len(msg.Fields) == 1 && !hasBooleanField {
+if len(msg.Fields) == 1 && !hasBooleanField && !hasSelectField {
 // PromptPanelStyle: Width(m.width-2) outer, -2 rounded border, -4 Padding(0,2) → inner = m.width-8.
 m.activeInteraction = interaction.NewSingleFieldModel(msg).WithWidth(m.width - 8)
 } else {

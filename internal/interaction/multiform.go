@@ -8,13 +8,14 @@ import (
 
 // MultiFieldFormModel handles multi-field forms. All fields shown simultaneously.
 type MultiFieldFormModel struct {
-	stepID    string
-	prompt    string
-	fields    []session.FormField
-	values    map[string]string
-	activeIdx int
-	err       string
-	width     int // available width for rendering input fields
+	stepID     string
+	prompt     string
+	fields     []session.FormField
+	values     map[string]string
+	selectIdxs map[string]int // current selection index for each "select" field
+	activeIdx  int
+	err        string
+	width      int // available width for rendering input fields
 }
 
 
@@ -34,24 +35,38 @@ func NewMultiFieldFormModel(msg session.FormRequestMsg) MultiFieldFormModel {
 // NewMultiFieldFormModelWithValues creates a new MultiFieldFormModel with pre-filled initial values.
 // initialValues maps field name → pre-filled string. Fields not present in initialValues start empty.
 // Boolean fields default to "true" (Yes) when not present in initialValues.
+// Select fields default to the first option when not present in initialValues.
 func NewMultiFieldFormModelWithValues(msg session.FormRequestMsg, initialValues map[string]string) MultiFieldFormModel {
 	values := make(map[string]string)
+	selectIdxs := make(map[string]int)
 	for _, field := range msg.Fields {
 		if v, ok := initialValues[field.Name]; ok {
 			values[field.Name] = v
+			if field.Type == "select" {
+				for i, opt := range field.Options {
+					if opt.Value == v {
+						selectIdxs[field.Name] = i
+						break
+					}
+				}
+			}
 		} else if field.Type == "boolean" {
 			values[field.Name] = "true"
+		} else if field.Type == "select" && len(field.Options) > 0 {
+			selectIdxs[field.Name] = 0
+			values[field.Name] = field.Options[0].Value
 		} else {
 			values[field.Name] = ""
 		}
 	}
 	return MultiFieldFormModel{
-		stepID:    msg.StepID,
-		prompt:    msg.Prompt,
-		fields:    msg.Fields,
-		values:    values,
-		activeIdx: 0,
-		err:       "",
+		stepID:     msg.StepID,
+		prompt:     msg.Prompt,
+		fields:     msg.Fields,
+		values:     values,
+		selectIdxs: selectIdxs,
+		activeIdx:  0,
+		err:        "",
 	}
 }
 
@@ -59,20 +74,25 @@ func NewMultiFieldFormModelWithValues(msg session.FormRequestMsg, initialValues 
 // This constructor is used by tests and provides a simpler API.
 func NewMultiFormModel(stepID, prompt string, fields []session.FormField) MultiFormModel {
 	values := make(map[string]string)
+	selectIdxs := make(map[string]int)
 	for _, field := range fields {
 		if field.Type == "boolean" {
 			values[field.Name] = "true"
+		} else if field.Type == "select" && len(field.Options) > 0 {
+			selectIdxs[field.Name] = 0
+			values[field.Name] = field.Options[0].Value
 		} else {
 			values[field.Name] = ""
 		}
 	}
 	return MultiFormModel{
-		stepID:    stepID,
-		prompt:    prompt,
-		fields:    fields,
-		values:    values,
-		activeIdx: 0,
-		err:       "",
+		stepID:     stepID,
+		prompt:     prompt,
+		fields:     fields,
+		values:     values,
+		selectIdxs: selectIdxs,
+		activeIdx:  0,
+		err:        "",
 	}
 }
 
@@ -107,6 +127,59 @@ func (m MultiFieldFormModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.values[activeFieldName] = "false"
 				} else {
 					m.values[activeFieldName] = "true"
+				}
+				m.err = ""
+			case "tab":
+				m.activeIdx = (m.activeIdx + 1) % len(m.fields)
+			case "shift+tab":
+				m.activeIdx--
+				if m.activeIdx < 0 {
+					m.activeIdx = len(m.fields) - 1
+				}
+			case "enter":
+				for _, field := range m.fields {
+					if field.Required && m.values[field.Name] == "" {
+						m.err = field.Label + " is required"
+						return m, nil
+					}
+				}
+				values := make(map[string]any)
+				for k, v := range m.values {
+					values[k] = v
+				}
+				return m, func() tea.Msg {
+					return DoneMsg{
+						Response: session.InteractionResponse{
+							Kind:   "form",
+							StepID: m.stepID,
+							Values: values,
+						},
+					}
+				}
+			}
+			return m, nil
+		}
+
+		if activeField.Type == "select" {
+			opts := activeField.Options
+			idx := m.selectIdxs[activeFieldName]
+			switch msg.String() {
+			case "up", "k":
+				if idx > 0 {
+					idx--
+					m.selectIdxs[activeFieldName] = idx
+					if len(opts) > 0 {
+						m.values[activeFieldName] = opts[idx].Value
+					}
+				}
+				m.err = ""
+			case "down", "j":
+				if idx < len(opts)-1 {
+					idx++
+					m.selectIdxs[activeFieldName] = idx
+					if len(opts) > 0 {
+						m.values[activeFieldName] = opts[idx].Value
+					}
 				}
 				m.err = ""
 			case "tab":
@@ -205,6 +278,8 @@ func (m MultiFieldFormModel) View() string {
 
 		if field.Type == "boolean" {
 			s += renderBoolToggle(m.values[field.Name], i == m.activeIdx) + "\n"
+		} else if field.Type == "select" {
+			s += renderSelectField(field, m.selectIdxs[field.Name], i == m.activeIdx) + "\n"
 		} else {
 			fieldValue := m.values[field.Name]
 			// fw = width - 2: activeFieldStyle has a rounded border (1 char each side),
@@ -231,9 +306,25 @@ func (m MultiFieldFormModel) View() string {
 		s += errorStyle.Render(m.err) + "\n"
 	}
 
-	s += lipgloss.NewStyle().Foreground(lipgloss.Color("#585b70")).Render("Tab: navigate fields • ↑↓/←→: toggle boolean • Space: toggle • Enter: submit")
+	s += lipgloss.NewStyle().Foreground(lipgloss.Color("#585b70")).Render("Tab: navigate fields • ↑↓: move/select • ←→/Space: toggle boolean • Enter: submit")
 
 	return s
+}
+
+// renderSelectField renders a select field as a navigable list of options.
+func renderSelectField(field session.FormField, selIdx int, active bool) string {
+	var s string
+	for i, opt := range field.Options {
+		if i == selIdx {
+			s += selectedIndicatorStyle.Render("▸ "+opt.Label) + "\n"
+		} else {
+			s += normalIndicatorStyle.Render("  "+opt.Label) + "\n"
+		}
+	}
+	if active {
+		return activeFieldStyle.Render(s)
+	}
+	return inactiveFieldStyle.Render(s)
 }
 
 // renderBoolToggle renders a boolean field as an inline Yes/No selector.

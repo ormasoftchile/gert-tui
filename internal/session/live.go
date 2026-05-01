@@ -299,12 +299,17 @@ func (s *LiveSession) translatePromptRequest(req PromptRequest) tea.Msg {
 			if f.FromStep != "" {
 				prefill = s.sessionOutput(f.FromStep)
 			}
+			opts := make([]ChoiceOption, len(f.Options))
+			for j, opt := range f.Options {
+				opts[j] = ChoiceOption{Label: opt.Label, Value: opt.Value}
+			}
 			fields[i] = FormField{
 				Name:         f.Name,
 				Type:         f.Type,
 				Label:        f.Label,
 				Required:     f.Required,
 				Hint:         f.Hint,
+				Options:      opts,
 				FromStep:     f.FromStep,
 				InitialValue: prefill,
 			}
