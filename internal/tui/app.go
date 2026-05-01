@@ -23,6 +23,9 @@ runbookName string
 // Session — the engine adapter
 sess session.Session
 
+// RunGraph — surface-agnostic step graph (backing store for harness accessors)
+graph *session.RunGraph
+
 // Step tracking
 steps []StepView
 
@@ -65,6 +68,7 @@ func NewTUIApp(sess session.Session, runbookName string) *TUIApp {
 return &TUIApp{
 sess:              sess,
 runbookName:       runbookName,
+graph:             session.NewRunGraph(),
 steps:             []StepView{},
 output:            []string{},
 stepOutputs:       make(map[string]string),
@@ -128,6 +132,16 @@ if title == "" {
 title = msg.StepID
 }
 m.addOrUpdateStep(msg.StepID, title, "running", 0)
+if m.graph.Node(msg.StepID) == nil {
+m.graph.AddNode(session.RunNode{
+ID:     msg.StepID,
+Name:   title,
+Status: session.NodeStatusRunning,
+Depth:  0,
+})
+} else {
+m.graph.Apply(session.NodeEvent{NodeID: msg.StepID, Status: session.NodeStatusRunning})
+}
 m.spinning = true
 return m, tea.Batch(waitForSessionMsg(m.sess.Msgs()), spinTick())
 
@@ -138,15 +152,18 @@ lines = lines[:len(lines)-1]
 }
 m.output = append(m.output, lines...)
 m.stepOutputs[msg.StepID] += msg.Text
+m.graph.Apply(session.NodeEvent{NodeID: msg.StepID, Output: msg.Text})
 return m, waitForSessionMsg(m.sess.Msgs())
 
 case session.StepCompletedMsg:
 m.setStepStatus(msg.StepID, "completed")
+m.graph.Apply(session.NodeEvent{NodeID: msg.StepID, Status: session.NodeStatusCompleted})
 m.spinning = false
 return m, waitForSessionMsg(m.sess.Msgs())
 
 case session.StepFailedMsg:
 m.setStepStatus(msg.StepID, "failed")
+m.graph.Apply(session.NodeEvent{NodeID: msg.StepID, Status: session.NodeStatusFailed})
 m.spinning = false
 if msg.Reason != "" {
 m.output = append(m.output, "✗ "+msg.Reason)
@@ -155,7 +172,8 @@ return m, waitForSessionMsg(m.sess.Msgs())
 
 case session.StepSkippedMsg:
 m.setStepStatus(msg.StepID, "skipped")
-	m.spinning = false
+m.graph.Apply(session.NodeEvent{NodeID: msg.StepID, Status: session.NodeStatusSkipped})
+m.spinning = false
 return m, waitForSessionMsg(m.sess.Msgs())
 
 case session.RunCompletedMsg:

@@ -38,12 +38,11 @@ func (m *TUIApp) Width() int  { return m.width }
 func (m *TUIApp) Height() int { return m.height }
 
 func (m *TUIApp) GetStepStatus(stepID string) string {
-for _, step := range m.steps {
-if step.ID == stepID {
-return step.Status
-}
-}
+node := m.graph.Node(stepID)
+if node == nil {
 return ""
+}
+return string(node.Status)
 }
 
 func (m *TUIApp) GetStepOutput(stepID string) []string {
@@ -92,12 +91,26 @@ return "unknown"
 
 // GetSteps returns all step views (for E2E assertions)
 func (m *TUIApp) GetSteps() []StepView {
-return m.steps
+nodes := m.graph.Nodes()
+views := make([]StepView, len(nodes))
+for i, n := range nodes {
+views[i] = StepView{
+ID:     n.ID,
+Name:   n.Name,
+Status: string(n.Status),
+Depth:  n.Depth,
+}
+}
+return views
 }
 
 // GetStepOutputStr returns the accumulated stdout captured for a CLI step.
 func (m *TUIApp) GetStepOutputStr(stepID string) string {
-return m.stepOutputs[stepID]
+node := m.graph.Node(stepID)
+if node == nil {
+return ""
+}
+return node.Output
 }
 
 // GetActiveFormFieldValue returns the current value of a named field in the
@@ -122,13 +135,13 @@ func (m *TUIApp) GetLastFormPrompt() string { return m.lastFormPrompt }
 // GetStepCount returns the number of visible steps with the given ID prefix.
 // Useful for counting how many sub-steps appeared (e.g. in iterate).
 func (m *TUIApp) GetStepCount(idPrefix string) int {
-	count := 0
-	for _, step := range m.steps {
-		if strings.HasPrefix(step.ID, idPrefix) {
-			count++
-		}
-	}
-	return count
+count := 0
+for _, node := range m.graph.Nodes() {
+if strings.HasPrefix(node.ID, idPrefix) {
+count++
+}
+}
+return count
 }
 
 // Used in E2E tests to auto-answer prompts without simulating keystrokes.
