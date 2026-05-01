@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/ormasoftchile/gert-tui/internal/e2e"
+	"github.com/ormasoftchile/gert-tui/internal/session"
+	"github.com/ormasoftchile/gert-tui/internal/tui"
 )
 
 const netDiagRunbook = "../../cmd/gert-tui/runbooks/net-diag.yaml"
@@ -443,4 +445,94 @@ t.Errorf("after unfocus: output missing %q\nfull output:\n%s", marker, allOut2)
 t.Logf("step_alpha status: %s", app.GetStepStatus("step_alpha"))
 t.Logf("step_beta status: %s", app.GetStepStatus("step_beta"))
 t.Logf("step_gamma status: %s", app.GetStepStatus("step_gamma"))
+}
+
+// TestE2E_ProvenanceNavigation validates the provenance API exposed through the harness.
+// This is a harness-level test (not using the engine) because the engine does not yet emit
+// step/planned events with StepRefID. We test the full harness API surface:
+// RegisterRunbook + RegisterStep + AddTestNode + GetNodeProvenance.
+func TestE2E_ProvenanceNavigation(t *testing.T) {
+	// Create a fake session with an empty script (no engine interaction needed)
+	fakeSess := session.NewFakeSession(session.NewScript())
+	
+	// Create a TUIApp directly (no engine involved)
+	app := tui.NewTUIApp(fakeSess, "provenance-test")
+	
+	// Setup: register root runbook
+	app.RegisterRunbook(session.RunbookRef{
+		ID:          "main",
+		FilePath:    "collect-health.runbook.yaml",
+		RunbookName: "Collect Health",
+		ParentRefID: "",
+		ImportAlias: "",
+	})
+	
+	// Setup: register included runbook
+	app.RegisterRunbook(session.RunbookRef{
+		ID:          "include:check",
+		FilePath:    "check-service.runbook.yaml",
+		RunbookName: "Check Service",
+		ParentRefID: "main",
+		ImportAlias: "check",
+	})
+	
+	// Setup: register step in the included runbook
+	app.RegisterStep(session.StepRef{
+		ID:        "include:check:check_host",
+		RunbookID: "include:check",
+		StepID:    "check_host",
+		StepName:  "Check Host",
+		StepKind:  session.NodeKindCLI,
+	})
+	
+	// Add a node with provenance
+	app.AddTestNode(session.RunNode{
+		ID:        "check_loop.0.check_host",
+		Name:      "Check Host (iter 0)",
+		Kind:      session.NodeKindCLI,
+		Status:    session.NodeStatusCompleted,
+		StepRefID: "include:check:check_host",
+		Iteration: 0,
+	})
+	
+	// Assert: GetNodeProvenance returns correct data
+	stepRef, runbookRef, includeChain := app.GetNodeProvenance("check_loop.0.check_host")
+	
+	if stepRef == nil {
+		t.Fatalf("expected stepRef, got nil")
+	}
+	if stepRef.StepID != "check_host" {
+		t.Errorf("stepRef.StepID: want 'check_host', got %q", stepRef.StepID)
+	}
+	if stepRef.ID != "include:check:check_host" {
+		t.Errorf("stepRef.ID: want 'include:check:check_host', got %q", stepRef.ID)
+	}
+	
+	if runbookRef == nil {
+		t.Fatalf("expected runbookRef, got nil")
+	}
+	if runbookRef.FilePath != "check-service.runbook.yaml" {
+		t.Errorf("runbookRef.FilePath: want 'check-service.runbook.yaml', got %q", runbookRef.FilePath)
+	}
+	if runbookRef.ID != "include:check" {
+		t.Errorf("runbookRef.ID: want 'include:check', got %q", runbookRef.ID)
+	}
+	
+	if len(includeChain) != 2 {
+		t.Fatalf("includeChain length: want 2, got %d", len(includeChain))
+	}
+	if includeChain[0].ID != "main" {
+		t.Errorf("includeChain[0].ID: want 'main', got %q", includeChain[0].ID)
+	}
+	if includeChain[1].ID != "include:check" {
+		t.Errorf("includeChain[1].ID: want 'include:check', got %q", includeChain[1].ID)
+	}
+	
+	// Assert: nonexistent node returns nil values (no panic)
+	stepRef2, runbookRef2, chain2 := app.GetNodeProvenance("nonexistent")
+	if stepRef2 != nil || runbookRef2 != nil || chain2 != nil {
+		t.Errorf("GetNodeProvenance('nonexistent'): expected all nils, got (%v, %v, %v)", stepRef2, runbookRef2, chain2)
+	}
+	
+	t.Log("Provenance harness API validated successfully")
 }

@@ -285,3 +285,232 @@ if g.Focused() != nil {
 t.Error("expected nil after Unfocus")
 }
 }
+
+func TestRegisterRunbookAndGet(t *testing.T) {
+	g := NewRunGraph()
+	ref := RunbookRef{
+		ID:          "main",
+		FilePath:    "/path/to/main.runbook.yaml",
+		RunbookName: "Main Runbook",
+		ParentRefID: "",
+		ImportAlias: "",
+	}
+	g.RegisterRunbook(ref)
+	got := g.GetRunbookRef("main")
+	if got == nil {
+		t.Fatal("expected runbook, got nil")
+	}
+	if got.ID != "main" || got.FilePath != "/path/to/main.runbook.yaml" || got.RunbookName != "Main Runbook" {
+		t.Fatalf("round-trip mismatch: %+v", got)
+	}
+}
+
+func TestRegisterRunbookPanicOnDuplicate(t *testing.T) {
+	g := NewRunGraph()
+	ref := RunbookRef{ID: "main"}
+	g.RegisterRunbook(ref)
+	defer func() {
+		if r := recover(); r == nil {
+			t.Fatal("expected panic on duplicate RegisterRunbook")
+		}
+	}()
+	g.RegisterRunbook(ref)
+}
+
+func TestGetRunbookRefReturnsNilIfNotFound(t *testing.T) {
+	g := NewRunGraph()
+	got := g.GetRunbookRef("nonexistent")
+	if got != nil {
+		t.Fatalf("expected nil, got %+v", got)
+	}
+}
+
+func TestRegisterStepAndGet(t *testing.T) {
+	g := NewRunGraph()
+	ref := StepRef{
+		ID:        "main:deploy",
+		RunbookID: "main",
+		StepID:    "deploy",
+		StepName:  "Deploy Application",
+		StepKind:  NodeKindCLI,
+	}
+	g.RegisterStep(ref)
+	got := g.GetStepRef("main:deploy")
+	if got == nil {
+		t.Fatal("expected step, got nil")
+	}
+	if got.ID != "main:deploy" || got.StepID != "deploy" || got.StepName != "Deploy Application" || got.StepKind != NodeKindCLI {
+		t.Fatalf("round-trip mismatch: %+v", got)
+	}
+}
+
+func TestRegisterStepPanicOnDuplicate(t *testing.T) {
+	g := NewRunGraph()
+	ref := StepRef{ID: "main:deploy"}
+	g.RegisterStep(ref)
+	defer func() {
+		if r := recover(); r == nil {
+			t.Fatal("expected panic on duplicate RegisterStep")
+		}
+	}()
+	g.RegisterStep(ref)
+}
+
+func TestGetStepRefReturnsNilIfNotFound(t *testing.T) {
+	g := NewRunGraph()
+	got := g.GetStepRef("nonexistent")
+	if got != nil {
+		t.Fatalf("expected nil, got %+v", got)
+	}
+}
+
+func TestGetNodeProvenanceNoProvenance(t *testing.T) {
+	g := NewRunGraph()
+	g.AddNode(RunNode{ID: "node-001", Name: "Some Node", StepRefID: ""}) // no provenance
+	stepRef, runbookRef, chain := g.GetNodeProvenance("node-001")
+	if stepRef != nil || runbookRef != nil || chain != nil {
+		t.Fatalf("expected (nil, nil, nil) for node with no provenance, got (%v, %v, %v)", stepRef, runbookRef, chain)
+	}
+}
+
+func TestGetNodeProvenanceNodeNotFound(t *testing.T) {
+	g := NewRunGraph()
+	stepRef, runbookRef, chain := g.GetNodeProvenance("nonexistent")
+	if stepRef != nil || runbookRef != nil || chain != nil {
+		t.Fatalf("expected (nil, nil, nil) for nonexistent node, got (%v, %v, %v)", stepRef, runbookRef, chain)
+	}
+}
+
+func TestGetNodeProvenanceRootStep(t *testing.T) {
+	g := NewRunGraph()
+	// Register root runbook
+	g.RegisterRunbook(RunbookRef{
+		ID:          "main",
+		FilePath:    "/path/to/main.runbook.yaml",
+		RunbookName: "Main Runbook",
+		ParentRefID: "",
+		ImportAlias: "",
+	})
+	// Register step
+	g.RegisterStep(StepRef{
+		ID:        "main:deploy",
+		RunbookID: "main",
+		StepID:    "deploy",
+		StepName:  "Deploy Application",
+		StepKind:  NodeKindCLI,
+	})
+	// Add node
+	g.AddNode(RunNode{
+		ID:        "node-001",
+		Name:      "Deploy Application",
+		StepRefID: "main:deploy",
+		Iteration: 0,
+	})
+
+	stepRef, runbookRef, chain := g.GetNodeProvenance("node-001")
+	if stepRef == nil || stepRef.ID != "main:deploy" {
+		t.Fatalf("expected stepRef with ID 'main:deploy', got %v", stepRef)
+	}
+	if runbookRef == nil || runbookRef.ID != "main" {
+		t.Fatalf("expected runbookRef with ID 'main', got %v", runbookRef)
+	}
+	if len(chain) != 1 || chain[0].ID != "main" {
+		t.Fatalf("expected chain of length 1 with 'main', got %v", chain)
+	}
+}
+
+func TestGetNodeProvenanceIncludedStep(t *testing.T) {
+	g := NewRunGraph()
+	// Register root runbook
+	g.RegisterRunbook(RunbookRef{
+		ID:          "main",
+		FilePath:    "/path/to/main.runbook.yaml",
+		RunbookName: "Main Runbook",
+		ParentRefID: "",
+		ImportAlias: "",
+	})
+	// Register included runbook
+	g.RegisterRunbook(RunbookRef{
+		ID:          "include:check",
+		FilePath:    "/path/to/check.runbook.yaml",
+		RunbookName: "Check Service",
+		ParentRefID: "main",
+		ImportAlias: "check",
+	})
+	// Register step in included runbook
+	g.RegisterStep(StepRef{
+		ID:        "include:check:ping",
+		RunbookID: "include:check",
+		StepID:    "ping",
+		StepName:  "Ping Host",
+		StepKind:  NodeKindCLI,
+	})
+	// Add node
+	g.AddNode(RunNode{
+		ID:        "node-002",
+		Name:      "Ping Host",
+		StepRefID: "include:check:ping",
+		Iteration: 0,
+	})
+
+	stepRef, runbookRef, chain := g.GetNodeProvenance("node-002")
+	if stepRef == nil || stepRef.ID != "include:check:ping" {
+		t.Fatalf("expected stepRef with ID 'include:check:ping', got %v", stepRef)
+	}
+	if runbookRef == nil || runbookRef.ID != "include:check" {
+		t.Fatalf("expected runbookRef with ID 'include:check', got %v", runbookRef)
+	}
+	if len(chain) != 2 {
+		t.Fatalf("expected chain of length 2, got %d", len(chain))
+	}
+	if chain[0].ID != "main" || chain[1].ID != "include:check" {
+		t.Fatalf("expected chain ['main', 'include:check'], got %v", []string{chain[0].ID, chain[1].ID})
+	}
+}
+
+func TestGetNodeProvenanceNestedInclude(t *testing.T) {
+	g := NewRunGraph()
+	// Register root runbook
+	g.RegisterRunbook(RunbookRef{ID: "main", FilePath: "/main.yaml", RunbookName: "Main", ParentRefID: "", ImportAlias: ""})
+	// Register first-level include
+	g.RegisterRunbook(RunbookRef{ID: "include:check", FilePath: "/check.yaml", RunbookName: "Check", ParentRefID: "main", ImportAlias: "check"})
+	// Register second-level include
+	g.RegisterRunbook(RunbookRef{ID: "include:check/nested", FilePath: "/nested.yaml", RunbookName: "Nested", ParentRefID: "include:check", ImportAlias: "nested"})
+	// Register step in doubly-nested runbook
+	g.RegisterStep(StepRef{ID: "include:check/nested:ping", RunbookID: "include:check/nested", StepID: "ping", StepName: "Ping", StepKind: NodeKindCLI})
+	// Add node
+	g.AddNode(RunNode{ID: "node-003", StepRefID: "include:check/nested:ping"})
+
+	stepRef, runbookRef, chain := g.GetNodeProvenance("node-003")
+	if stepRef == nil || stepRef.ID != "include:check/nested:ping" {
+		t.Fatalf("expected stepRef 'include:check/nested:ping', got %v", stepRef)
+	}
+	if runbookRef == nil || runbookRef.ID != "include:check/nested" {
+		t.Fatalf("expected runbookRef 'include:check/nested', got %v", runbookRef)
+	}
+	if len(chain) != 3 {
+		t.Fatalf("expected chain of length 3, got %d", len(chain))
+	}
+	expectedIDs := []string{"main", "include:check", "include:check/nested"}
+	for i, ref := range chain {
+		if ref.ID != expectedIDs[i] {
+			t.Fatalf("chain[%d]: expected %s, got %s", i, expectedIDs[i], ref.ID)
+		}
+	}
+}
+
+func TestIterationFieldPreserved(t *testing.T) {
+	g := NewRunGraph()
+	g.AddNode(RunNode{ID: "node-iter-0", Iteration: 0})
+	g.AddNode(RunNode{ID: "node-iter-1", Iteration: 1})
+	g.AddNode(RunNode{ID: "node-iter-5", Iteration: 5})
+	if g.Node("node-iter-0").Iteration != 0 {
+		t.Errorf("expected Iteration=0, got %d", g.Node("node-iter-0").Iteration)
+	}
+	if g.Node("node-iter-1").Iteration != 1 {
+		t.Errorf("expected Iteration=1, got %d", g.Node("node-iter-1").Iteration)
+	}
+	if g.Node("node-iter-5").Iteration != 5 {
+		t.Errorf("expected Iteration=5, got %d", g.Node("node-iter-5").Iteration)
+	}
+}

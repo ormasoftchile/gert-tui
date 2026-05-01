@@ -169,3 +169,26 @@ m.activeInteraction = nil
 
 // GetView returns the current rendered view of the TUI (for snapshot assertions).
 func (m *TUIApp) GetView() string { return m.View() }
+
+// RegisterRunbook registers a runbook in the graph's provenance table.
+// Call this in tests before AddNode to set up provenance.
+func (m *TUIApp) RegisterRunbook(ref session.RunbookRef) {
+	m.graph.RegisterRunbook(ref)
+}
+
+// RegisterStep registers a step spec in the graph's provenance table.
+func (m *TUIApp) RegisterStep(ref session.StepRef) {
+	m.graph.RegisterStep(ref)
+}
+
+// GetNodeProvenance returns the provenance chain for a node.
+// Returns (stepRef, runbookRef, includeChain) — nil values if node has no provenance.
+func (m *TUIApp) GetNodeProvenance(nodeID string) (*session.StepRef, *session.RunbookRef, []*session.RunbookRef) {
+	return m.graph.GetNodeProvenance(nodeID)
+}
+
+// AddTestNode adds a node directly to the graph for testing purposes.
+// Only use in tests where you need to set provenance fields not yet supported by the engine.
+func (m *TUIApp) AddTestNode(node session.RunNode) {
+	m.graph.AddNode(node)
+}
