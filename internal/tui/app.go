@@ -29,14 +29,6 @@ steps []StepView
 // Output
 output []string
 
-// selectedStep is the index in m.steps currently focused for per-step output view.
-// -1 means no step is selected (aggregate view: all output combined).
-selectedStep int
-
-// outputScroll is lines scrolled up from the bottom of the right panel.
-// 0 = pinned to latest content. Positive = scrolled up.
-outputScroll int
-
 // stepOutputs stores the accumulated stdout per step ID.
 // Used to pre-populate collector form fields that reference a prior CLI step.
 stepOutputs map[string]string
@@ -78,8 +70,6 @@ output:            []string{},
 stepOutputs:       make(map[string]string),
 activeInteraction: nil,
 status:            "running",
-selectedStep:      -1,
-outputScroll:      0,
 width:             80,
 height:            24,
 }
@@ -117,44 +107,19 @@ case tea.KeyMsg:
 if msg.Type == tea.KeyCtrlC {
 return m, tea.Quit
 }
-// All navigation and quit keys only active when no interaction is pending.
+// q quits only when no interaction is active.
 if m.activeInteraction == nil {
-switch msg.Type {
-case tea.KeyRunes:
-if string(msg.Runes) == "q" {
+if msg.Type == tea.KeyRunes && string(msg.Runes) == "q" {
 return m, tea.Quit
 }
-case tea.KeyUp:
-// Navigate step list upward; -1 = aggregate (all output).
-if m.selectedStep > 0 {
-m.selectedStep--
-} else {
-m.selectedStep = -1
-}
-m.outputScroll = 0
-case tea.KeyDown:
-// Navigate step list downward.
-if m.selectedStep < 0 && len(m.steps) > 0 {
-m.selectedStep = 0
-} else if m.selectedStep >= 0 && m.selectedStep < len(m.steps)-1 {
-m.selectedStep++
-}
-m.outputScroll = 0
-case tea.KeyPgUp:
-m.outputScroll += 10
-case tea.KeyPgDown:
-if m.outputScroll >= 10 {
-m.outputScroll -= 10
-} else {
-m.outputScroll = 0
-}
-}
-return m, nil
 }
 // Delegate to active interaction
+if m.activeInteraction != nil {
 next, cmd := m.activeInteraction.Update(msg)
 m.activeInteraction = next
 return m, cmd
+}
+return m, nil
 
 // --- session messages ---
 case session.StepStartedMsg:
@@ -185,7 +150,6 @@ m.setStepStatus(msg.StepID, "failed")
 m.spinning = false
 if msg.Reason != "" {
 m.output = append(m.output, "✗ "+msg.Reason)
-m.stepOutputs[msg.StepID] += "✗ " + msg.Reason + "\n"
 }
 return m, waitForSessionMsg(m.sess.Msgs())
 
@@ -327,16 +291,10 @@ icon = spinnerFrames[m.spinnerFrame]
 } else {
 icon = StepStatusIcon(step.Status)
 }
-indent := strings.Repeat("  ", step.Depth)
-if i == m.selectedStep {
-// Highlight the focused step with the selection indicator.
-rawLine := truncate(fmt.Sprintf("› %s%d. %s", indent, i+1, step.Name))
-stepLines = append(stepLines, StepSelectedStyle.Render(rawLine))
-} else {
 style := StepStatusStyle(step.Status)
+indent := strings.Repeat("  ", step.Depth)
 rawLine := truncate(fmt.Sprintf("%s %s%d. %s", icon, indent, i+1, step.Name))
 stepLines = append(stepLines, style.Render(rawLine))
-}
 }
 
 // Available rows for step lines: panel height minus header rows minus padding rows.
@@ -359,48 +317,14 @@ return StepListStyle.Width(width).Height(height).MaxHeight(height).Render(conten
 }
 
 // renderOutput renders the right panel with step output.
-// When a step is selected (selectedStep >= 0), shows that step's output only.
-// outputScroll offsets from the bottom (0 = pinned to latest, positive = scrolled up).
 func (m *TUIApp) renderOutput(width, height int) string {
-// Determine which lines to display.
-var allLines []string
-if m.selectedStep >= 0 && m.selectedStep < len(m.steps) {
-step := m.steps[m.selectedStep]
-out := m.stepOutputs[step.ID]
-if out == "" {
-allLines = []string{"(no output for this step)"}
-} else {
-allLines = strings.Split(strings.TrimRight(out, "\n"), "\n")
-}
-} else {
-allLines = m.output
+// Show last N lines that fit
+startLine := 0
+if len(m.output) > height {
+startLine = len(m.output) - height
 }
 
-total := len(allLines)
-
-// Clamp scroll to what's actually scrollable.
-maxScroll := total - height
-if maxScroll < 0 {
-maxScroll = 0
-}
-scroll := m.outputScroll
-if scroll > maxScroll {
-scroll = maxScroll
-}
-
-startLine := total - height - scroll
-if startLine < 0 {
-startLine = 0
-}
-endLine := startLine + height
-if endLine > total {
-endLine = total
-}
-
-var visibleLines []string
-if total > 0 {
-visibleLines = allLines[startLine:endLine]
-}
+visibleLines := m.output[startLine:]
 content := strings.Join(visibleLines, "\n")
 
 return OutputPanelStyle.Width(width).Height(height).MaxHeight(height).Render(content)
@@ -435,23 +359,12 @@ currentStep,
 stepCount,
 m.status)
 
-scrollHint := ""
-if m.outputScroll > 0 {
-scrollHint = fmt.Sprintf(" │  ↑%d scrolled", m.outputScroll)
-}
+line2 := "  q: quit  │  ↑↓: scroll   │  ?: help"
 
-var line2 string
-switch m.status {
-case "completed":
-if m.selectedStep >= 0 && m.selectedStep < len(m.steps) {
-line2 = fmt.Sprintf("  ✓ Step: %s%s  │  ↑↓: navigate  │  PgUp/Dn: scroll  │  q: quit", m.steps[m.selectedStep].Name, scrollHint)
-} else {
-line2 = fmt.Sprintf("  ✓ Run complete%s  │  ↑↓: focus step  │  PgUp/Dn: scroll  │  q: quit", scrollHint)
-}
-case "failed":
-line2 = fmt.Sprintf("  ✗ Run failed%s  │  ↑↓: focus step  │  PgUp/Dn: scroll  │  q: quit", scrollHint)
-default:
-line2 = fmt.Sprintf("  q: quit  │  ↑↓: focus step  │  PgUp/Dn: scroll%s", scrollHint)
+if m.status == "completed" {
+line2 = "  ✓ Run complete — press q to exit"
+} else if m.status == "failed" {
+line2 = "  ✗ Run failed — press q to exit"
 }
 
 if m.err != "" {
