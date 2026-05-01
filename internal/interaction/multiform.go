@@ -279,7 +279,11 @@ func (m MultiFieldFormModel) View() string {
 		if field.Type == "boolean" {
 			s += renderBoolToggle(m.values[field.Name], i == m.activeIdx) + "\n"
 		} else if field.Type == "select" {
-			s += renderSelectField(field, m.selectIdxs[field.Name], i == m.activeIdx) + "\n"
+			fw := m.width - 2
+			if fw < 40 {
+				fw = 40
+			}
+			s += renderSelectField(field, m.selectIdxs[field.Name], i == m.activeIdx, fw) + "\n"
 		} else {
 			fieldValue := m.values[field.Name]
 			// fw = width - 2: activeFieldStyle has a rounded border (1 char each side),
@@ -312,7 +316,7 @@ func (m MultiFieldFormModel) View() string {
 }
 
 // renderSelectField renders a select field as a navigable list of options.
-func renderSelectField(field session.FormField, selIdx int, active bool) string {
+func renderSelectField(field session.FormField, selIdx int, active bool, width int) string {
 	var s string
 	for i, opt := range field.Options {
 		if i == selIdx {
@@ -322,9 +326,9 @@ func renderSelectField(field session.FormField, selIdx int, active bool) string 
 		}
 	}
 	if active {
-		return activeFieldStyle.Render(s)
+		return activeFieldStyle.Width(width).Render(s)
 	}
-	return inactiveFieldStyle.Render(s)
+	return inactiveFieldStyle.Width(width).Render(s)
 }
 
 // renderBoolToggle renders a boolean field as an inline Yes/No selector.
