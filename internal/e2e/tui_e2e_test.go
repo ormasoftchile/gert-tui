@@ -326,6 +326,34 @@ func TestE2E_NestedChain(t *testing.T) {
 			t.Errorf("step %q: want status %q, got %q", id, "completed", got)
 		}
 	}
+
+	// Verify display order: steps must render parent-before-children (top-down).
+	// invoke_level_2 → 3 → 4 → 5 → done, with increasing indent depths.
+	type wantStep struct {
+		id    string
+		depth int
+	}
+	wantDisplay := []wantStep{
+		{"invoke_level_2", 0},
+		{"invoke_level_3", 1},
+		{"invoke_level_4", 2},
+		{"invoke_level_5", 3},
+		{"done", 4},
+	}
+	displaySteps := app.GetDisplaySteps()
+	if got := len(displaySteps); got != len(wantDisplay) {
+		t.Errorf("display step count: want %d, got %d", len(wantDisplay), got)
+	} else {
+		for i, want := range wantDisplay {
+			got := displaySteps[i]
+			if got.ID != want.id {
+				t.Errorf("display[%d]: want ID %q, got %q", i, want.id, got.ID)
+			}
+			if got.Depth != want.depth {
+				t.Errorf("display[%d] %q: want Depth %d, got %d", i, want.id, want.depth, got.Depth)
+			}
+		}
+	}
 }
 
 // TestE2E_EdgeCase_SingleStep validates a runbook with exactly one collector step.

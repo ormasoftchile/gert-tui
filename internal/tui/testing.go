@@ -104,6 +104,15 @@ Depth:  n.Depth,
 return views
 }
 
+// GetDisplaySteps returns steps in the display (authoring) order with depth/indent info.
+// Unlike GetSteps (which uses graph insertion order), this reflects m.steps sorted by
+// DisplayOrder — the same order the TUI renders them on screen.
+func (m *TUIApp) GetDisplaySteps() []StepView {
+	result := make([]StepView, len(m.steps))
+	copy(result, m.steps)
+	return result
+}
+
 // GetStepOutputStr returns the accumulated stdout captured for a CLI step.
 func (m *TUIApp) GetStepOutputStr(stepID string) string {
 node := m.graph.Node(stepID)

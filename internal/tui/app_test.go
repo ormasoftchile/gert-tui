@@ -515,3 +515,43 @@ func TestView_StepTitleShownInStepList(t *testing.T) {
 	}
 }
 
+
+// TestApp_DisplayOrder checks that addOrUpdateStep inserts steps in DisplayOrder position.
+// It simulates the nested-chain execution order (deepest-first) and asserts the display
+// slice ends up in authoring order (shallowest-first).
+func TestApp_DisplayOrder_NestedChain(t *testing.T) {
+app := tui.NewTUIApp(session.NewFakeSession(session.NewScript()), "test")
+
+msgs := []session.StepStartedMsg{
+{StepID: "done",           Title: "Chain complete", Type: "noop",    NestDepth: 4, DisplayOrder: 4},
+{StepID: "invoke_level_5", Title: "Invoke level 5", Type: "include", NestDepth: 3, DisplayOrder: 3},
+{StepID: "invoke_level_4", Title: "Invoke level 4", Type: "include", NestDepth: 2, DisplayOrder: 2},
+{StepID: "invoke_level_3", Title: "Invoke level 3", Type: "include", NestDepth: 1, DisplayOrder: 1},
+{StepID: "invoke_level_2", Title: "Invoke level 2", Type: "include", NestDepth: 0, DisplayOrder: 0},
+}
+for _, msg := range msgs {
+m, _ := app.Update(msg)
+app = m.(*tui.TUIApp)
+}
+
+got := app.GetDisplaySteps()
+want := []struct{ id string; depth int }{
+{"invoke_level_2", 0},
+{"invoke_level_3", 1},
+{"invoke_level_4", 2},
+{"invoke_level_5", 3},
+{"done",           4},
+}
+
+if len(got) != len(want) {
+t.Fatalf("len(GetDisplaySteps)=%d, want %d; steps=%v", len(got), len(want), got)
+}
+for i, w := range want {
+if got[i].ID != w.id {
+t.Errorf("display[%d]: got ID=%q, want %q", i, got[i].ID, w.id)
+}
+if got[i].Depth != w.depth {
+t.Errorf("display[%d] %q: got Depth=%d, want %d", i, w.id, got[i].Depth, w.depth)
+}
+}
+}

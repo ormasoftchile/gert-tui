@@ -198,14 +198,14 @@ func (s *LiveSession) translateEvent(evt engine.Event) tea.Msg {
 		stepID, _ := evt.Payload["step_id"].(string)
 		title, _ := evt.Payload["name"].(string)
 		stepType, _ := evt.Payload["kind"].(string)
-		nestDepth, _ := evt.Payload["nest_depth"].(float64)
-		displayOrder, _ := evt.Payload["display_order"].(float64)
+		nestDepth := toInt(evt.Payload["nest_depth"])
+		displayOrder := toInt(evt.Payload["display_order"])
 		return StepStartedMsg{
 			StepID:       stepID,
 			Title:        title,
 			Type:         stepType,
-			NestDepth:    int(nestDepth),
-			DisplayOrder: int(displayOrder),
+			NestDepth:    nestDepth,
+			DisplayOrder: displayOrder,
 		}
 
 	case "step/output":
@@ -327,4 +327,18 @@ func (s *LiveSession) translatePromptRequest(req PromptRequest) tea.Msg {
 	default:
 		return nil
 	}
+}
+
+// toInt extracts an integer from an any value, handling both int and float64
+// (the engine stores values as int; JSON deserialization would produce float64).
+func toInt(v any) int {
+	switch n := v.(type) {
+	case int:
+		return n
+	case float64:
+		return int(n)
+	case int64:
+		return int(n)
+	}
+	return 0
 }
