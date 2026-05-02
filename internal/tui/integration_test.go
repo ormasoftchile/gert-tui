@@ -401,39 +401,60 @@ t.Errorf("deployment_approved: want %q, got %v", "false", val)
 }
 }
 
-// TestTUI_BooleanFieldTogglesWithSpace verifies that Space toggles a boolean field.
+// TestTUI_BooleanFieldTogglesWithSpace verifies that Space toggles a boolean field,
+// and that Tab moves focus to the next field without toggling the current one.
 func TestTUI_BooleanFieldTogglesWithSpace(t *testing.T) {
-script := session.NewScript().
-AskForm("step-1", "Confirm action", []session.FormField{
-{Name: "confirmed", Type: "boolean", Label: "Confirm?", Required: true},
-})
+	script := session.NewScript().
+		AskForm("step-1", "Confirm action", []session.FormField{
+			{Name: "confirmed", Type: "boolean", Label: "Confirm?", Required: true},
+			{Name: "second_bool", Type: "boolean", Label: "Second boolean?", Required: true},
+		})
 
-fake := session.NewFakeSession(script)
-app := tui.NewTUIApp(fake, "test-boolean-space")
-m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
-app = m.(*tui.TUIApp)
-fake.Start(context.Background())
+	fake := session.NewFakeSession(script)
+	app := tui.NewTUIApp(fake, "test-boolean-space")
+	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	app = m.(*tui.TUIApp)
+	fake.Start(context.Background())
 
-app = drainUntil(t, app, fake, func(a *tui.TUIApp) bool {
-return a.HasActiveInteraction() && a.GetActiveInteractionKind() == "form"
-}, 5*time.Second)
+	app = drainUntil(t, app, fake, func(a *tui.TUIApp) bool {
+		return a.HasActiveInteraction() && a.GetActiveInteractionKind() == "form"
+	}, 5*time.Second)
 
-// Initial: "true"
-if got := app.GetActiveFormFieldValue("confirmed"); got != "true" {
-t.Errorf("initial: want %q, got %q", "true", got)
-}
+	// Initial: "true"
+	if got := app.GetActiveFormFieldValue("confirmed"); got != "true" {
+		t.Errorf("initial: want %q, got %q", "true", got)
+	}
 
-// Space toggles to "false"
-app, _ = sendKey(app, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
-if got := app.GetActiveFormFieldValue("confirmed"); got != "false" {
-t.Errorf("after Space: want %q, got %q", "false", got)
-}
+	// Space toggles to "false"
+	app, _ = sendKey(app, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
+	if got := app.GetActiveFormFieldValue("confirmed"); got != "false" {
+		t.Errorf("after Space: want %q, got %q", "false", got)
+	}
 
-// Space toggles back to "true"
-app, _ = sendKey(app, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
-if got := app.GetActiveFormFieldValue("confirmed"); got != "true" {
-t.Errorf("after second Space: want %q, got %q", "true", got)
-}
+	// Space toggles back to "true"
+	app, _ = sendKey(app, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
+	if got := app.GetActiveFormFieldValue("confirmed"); got != "true" {
+		t.Errorf("after second Space: want %q, got %q", "true", got)
+	}
+
+	// Tab moves focus to second_bool without toggling confirmed.
+	app, _ = sendKey(app, tea.KeyMsg{Type: tea.KeyTab})
+	if got := app.GetActiveFormFieldValue("confirmed"); got != "true" {
+		t.Errorf("after Tab: confirmed must not be toggled, want %q, got %q", "true", got)
+	}
+	// second_bool defaults to "true".
+	if got := app.GetActiveFormFieldValue("second_bool"); got != "true" {
+		t.Errorf("after Tab: second_bool default, want %q, got %q", "true", got)
+	}
+
+	// Space on the now-focused second_bool toggles it, not confirmed.
+	app, _ = sendKey(app, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
+	if got := app.GetActiveFormFieldValue("second_bool"); got != "false" {
+		t.Errorf("Space on second_bool: want %q, got %q", "false", got)
+	}
+	if got := app.GetActiveFormFieldValue("confirmed"); got != "true" {
+		t.Errorf("Space on second_bool must not affect confirmed: want %q, got %q", "true", got)
+	}
 }
 
 // TestTUI_EdgeCaseBranch_OptionA verifies the edge-case-branch flow when the user
@@ -546,6 +567,13 @@ func TestTUI_EdgeCaseBranch_OptionA(t *testing.T) {
 	if !app.IsRunCompleted() {
 		t.Errorf("expected run completed after Target 1 path, status=%q", app.GetRunStatus())
 	}
+
+	// Assert no step from Target 2 appears in the graph (Option A branch excludes Target 2).
+	for _, id := range []string{"invoke_target_2", "target_2_step"} {
+		if got := app.GetStepStatus(id); got != "" {
+			t.Errorf("Target 2 step %q must not appear when Option A is chosen, got status %q", id, got)
+		}
+	}
 }
 
 // TestTUI_EdgeCaseBranch_OptionB verifies the edge-case-branch flow when the user
@@ -647,22 +675,109 @@ func TestTUI_EdgeCaseBranch_OptionB(t *testing.T) {
 	if !app.IsRunCompleted() {
 		t.Errorf("expected run completed after Target 2 path, status=%q", app.GetRunStatus())
 	}
+
+	// Assert no step from Target 1 appears in the graph (Option B branch excludes Target 1).
+	for _, id := range []string{"invoke_target_1", "target_1_step"} {
+		if got := app.GetStepStatus(id); got != "" {
+			t.Errorf("Target 1 step %q must not appear when Option B is chosen, got status %q", id, got)
+		}
+	}
 }
 
 // TestMultiForm_BooleanFieldDefaultsTrue verifies the model-level boolean default
 // without going through TUIApp.
 func TestMultiForm_BooleanFieldDefaultsTrue(t *testing.T) {
 fields := []session.FormField{
-{Name: "approved", Type: "boolean", Label: "Approved?", Required: true},
-{Name: "notes", Type: "text", Label: "Notes", Required: false},
+	{Name: "approved", Type: "boolean", Label: "Approved?", Required: true},
+	{Name: "notes", Type: "text", Label: "Notes", Required: false},
 }
 msg := session.FormRequestMsg{StepID: "s1", Prompt: "Fill form", Fields: fields}
 m := interaction.NewMultiFieldFormModel(msg)
 
 if got := m.FieldValue("approved"); got != "true" {
-t.Errorf("boolean field default: want %q, got %q", "true", got)
+	t.Errorf("boolean field default: want %q, got %q", "true", got)
 }
 if got := m.FieldValue("notes"); got != "" {
-t.Errorf("text field default: want %q, got %q", "", got)
+	t.Errorf("text field default: want %q, got %q", "", got)
 }
+}
+
+// TestMultiForm_BooleanFieldDefaultsFalse verifies that a boolean field initialised
+// with an explicit "false" initial value reports "false" (not the hardcoded "true"
+// default that applies when no initial value is provided).
+func TestMultiForm_BooleanFieldDefaultsFalse(t *testing.T) {
+	fields := []session.FormField{
+		{Name: "approved", Type: "boolean", Label: "Approved?", Required: true},
+	}
+	msg := interaction.NewMultiFieldFormModelWithValues(
+		session.FormRequestMsg{StepID: "s1", Prompt: "Fill form", Fields: fields},
+		map[string]string{"approved": "false"},
+	)
+
+	if got := msg.FieldValue("approved"); got != "false" {
+		t.Errorf("boolean field with explicit false initial value: want %q, got %q", "false", got)
+	}
+}
+
+// TestTUI_OptionalFieldCanBeEmpty verifies that submitting a form where a field has
+// Required: false with an empty value does not trigger a validation error and allows
+// the run to complete successfully.
+func TestTUI_OptionalFieldCanBeEmpty(t *testing.T) {
+	script := session.NewScript().
+		AskForm("optional-step", "Optional field form", []session.FormField{
+			{Name: "optional_notes", Type: "text", Label: "Notes (optional)", Required: false},
+		}).
+		EmitRunCompleted()
+
+	fake := session.NewFakeSession(script)
+	app := tui.NewTUIApp(fake, "test-optional-field")
+	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	app = m.(*tui.TUIApp)
+	fake.Start(context.Background())
+
+	// Drain until form is active.
+	app = drainUntil(t, app, fake, func(a *tui.TUIApp) bool {
+		return a.HasActiveInteraction() && a.GetActiveInteractionKind() == "form"
+	}, 5*time.Second)
+
+	if !app.HasActiveInteraction() {
+		t.Fatal("expected active form interaction")
+	}
+
+	// The optional field should start empty.
+	if got := app.GetActiveFormFieldValue("optional_notes"); got != "" {
+		t.Errorf("optional field initial value: want empty, got %q", got)
+	}
+
+	// Submit without typing anything — empty value is valid for non-required field.
+	app, cmd := sendKey(app, tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd != nil {
+		result := cmd()
+		if dm, ok := result.(interaction.DoneMsg); ok {
+			m2, _ := app.Update(dm)
+			app = m2.(*tui.TUIApp)
+		}
+	}
+
+	// Drain until RunCompleted — no required-field validation error should block this.
+	app = drainUntil(t, app, fake, func(a *tui.TUIApp) bool {
+		return a.IsRunCompleted()
+	}, 5*time.Second)
+
+	if !app.IsRunCompleted() {
+		t.Errorf("expected run completed after submitting empty optional field, status=%q err=%q",
+			app.GetRunStatus(), app.GetErr())
+	}
+
+	// The submitted value must be empty string (not rejected, not coerced).
+	responses := fake.Responses()
+	if len(responses) == 0 {
+		t.Fatal("expected at least one response")
+	}
+	if responses[0].Kind != "form" {
+		t.Errorf("want response kind=form, got %q", responses[0].Kind)
+	}
+	if got := responses[0].Values["optional_notes"]; got != "" {
+		t.Errorf("want empty string for optional field, got %v", got)
+	}
 }
