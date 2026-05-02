@@ -536,3 +536,62 @@ func TestE2E_ProvenanceNavigation(t *testing.T) {
 	
 	t.Log("Provenance harness API validated successfully")
 }
+
+// TestE2E_MultiRegionRollout validates the multi-region-rollout runbook.
+// In the test environment, all tool steps (ping, curl) fail because the target
+// hostnames (*.api.contoso.com) are unreachable. This exercises the unhealthy
+// branch path: all 3 region health checks fail → region_escalate collector ×3 →
+// global check fails → rollback collector → end_rollback.
+func TestE2E_MultiRegionRollout(t *testing.T) {
+	const runbook = "../../../gert/examples/multi-region-rollout/multi-region-rollout.runbook.yaml"
+	runner := e2e.NewTUITestRunner(t, runbook).
+		WithTimeout(90 * time.Second).
+		WithVariables(map[string]string{"deploy_id": "DEPLOY-e2e-001"}).
+		// pre_check: confirm deployment window (change_ticket is required)
+		AnswerForm(map[string]any{
+			"change_ticket": "TICKET-001",
+		}).
+		// approve_deploy is auto-approved by NoOpApprovalGate — no answer needed.
+		// region us-east: ping fails, health_check fails → unhealthy branch → region_escalate
+		AnswerForm(map[string]any{
+			"notes": "us-east health check failed, proceeding",
+		}).
+		// region us-west: same unhealthy path
+		AnswerForm(map[string]any{
+			"notes": "us-west health check failed, proceeding",
+		}).
+		// region eu-west: same unhealthy path
+		AnswerForm(map[string]any{
+			"notes": "eu-west health check failed, proceeding",
+		}).
+		// validate_global: curl fails → global_health="" → rollback branch
+		// rollout_failed: rollback collector (rollback_notes is required)
+		AnswerForm(map[string]any{
+			"rollback_notes": "all regions unhealthy, rolling back deployment TICKET-001",
+		})
+
+	app := runner.Run()
+
+	if got := app.GetRunStatus(); got != "completed" {
+		t.Errorf("want completed, got %q — err: %s", got, app.GetErr())
+	}
+	if err := app.GetErr(); err != "" {
+		t.Errorf("unexpected infrastructure error: %s", err)
+	}
+
+	// pre_check and approve_deploy must be present
+	t.Logf("pre_check status: %s", app.GetStepStatus("pre_check"))
+	t.Logf("approve_deploy status: %s", app.GetStepStatus("approve_deploy"))
+	// iterate container must complete (with failed sub-steps)
+	t.Logf("region_checks status: %s", app.GetStepStatus("region_checks"))
+	// global steps
+	t.Logf("validate_global status: %s", app.GetStepStatus("validate_global"))
+	t.Logf("branch_global status: %s", app.GetStepStatus("branch_global"))
+
+	// The run must end via the rollback branch, not the success branch
+	rollbackStatus := app.GetStepStatus("end_rollback")
+	if strings.Contains(rollbackStatus, "skipped") {
+		t.Errorf("end_rollback was skipped — expected the rollback branch to execute")
+	}
+	t.Logf("end_rollback status: %s", rollbackStatus)
+}

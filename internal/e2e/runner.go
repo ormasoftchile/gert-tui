@@ -28,6 +28,7 @@ type TUITestRunner struct {
 	timeout     time.Duration
 	width       int
 	height      int
+	variables   map[string]string
 }
 
 // NewTUITestRunner creates a new E2E test runner for the given runbook
@@ -51,6 +52,12 @@ func (r *TUITestRunner) WithSize(w, h int) *TUITestRunner {
 // WithTimeout sets the overall test timeout
 func (r *TUITestRunner) WithTimeout(d time.Duration) *TUITestRunner {
 	r.timeout = d
+	return r
+}
+
+// WithVariables sets initial variable bindings for the runbook (e.g. for inputs with from:prompt).
+func (r *TUITestRunner) WithVariables(vars map[string]string) *TUITestRunner {
+	r.variables = vars
 	return r
 }
 
@@ -91,6 +98,7 @@ func (r *TUITestRunner) Run() *tui.TUIApp {
 		RunbookPath:    r.runbookPath,
 		Client:         "e2e-test",
 		PromptProvider: bridge,
+		Variables:      r.variables,
 		OnSubEvent: func(evt engine.Event) {
 			select {
 			case subEventsCh <- evt:
