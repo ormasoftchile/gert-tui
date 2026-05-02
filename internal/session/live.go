@@ -196,8 +196,8 @@ func (s *LiveSession) translateEvent(evt engine.Event) tea.Msg {
 	switch evt.Kind {
 	case "step/started":
 		stepID, _ := evt.Payload["step_id"].(string)
-		title, _ := evt.Payload["title"].(string)
-		stepType, _ := evt.Payload["type"].(string)
+		title, _ := evt.Payload["name"].(string)
+		stepType, _ := evt.Payload["kind"].(string)
 		return StepStartedMsg{
 			StepID: stepID,
 			Title:  title,
