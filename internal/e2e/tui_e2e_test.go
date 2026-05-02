@@ -167,9 +167,27 @@ func TestE2E_SimpleHealthCheck(t *testing.T) {
 	if err := app.GetErr(); err != "" {
 		t.Errorf("unexpected infrastructure error: %s", err)
 	}
+
+	// Tool steps against reachable hosts must complete.
 	for _, stepID := range []string{"ping_host", "check_http"} {
-		status := app.GetStepStatus(stepID)
-		t.Logf("step %s: %s", stepID, status)
+		if got := app.GetStepStatus(stepID); got != "completed" {
+			t.Errorf("step %s: want %q, got %q", stepID, "completed", got)
+		}
+	}
+	// review_results is a collector step — it must complete.
+	if got := app.GetStepStatus("review_results"); got != "completed" {
+		t.Errorf("review_results: want %q, got %q", "completed", got)
+	}
+	// Tool steps must have captured stdout.
+	if got := app.GetStepOutputStr("ping_host"); got == "" {
+		t.Errorf("ping_host: expected non-empty stdout output, got empty")
+	}
+	if got := app.GetStepOutputStr("check_http"); got == "" {
+		t.Errorf("check_http: expected non-empty stdout output, got empty")
+	}
+	// Collector steps emit no stdout — node.Output must be empty.
+	if got := app.GetStepOutputStr("review_results"); got != "" {
+		t.Errorf("review_results: collector must have empty output, got %q", got)
 	}
 }
 
@@ -204,8 +222,23 @@ func TestE2E_CollectHealth(t *testing.T) {
 		}
 	}
 
-	t.Logf("check_loop status: %s", app.GetStepStatus("check_loop"))
-	t.Logf("show_result status: %s", app.GetStepStatus("show_result"))
+	// check_loop and show_result must both complete.
+	if got := app.GetStepStatus("check_loop"); got != "completed" {
+		t.Errorf("check_loop: want %q, got %q", "completed", got)
+	}
+	if got := app.GetStepStatus("show_result"); got != "completed" {
+		t.Errorf("show_result: want %q, got %q", "completed", got)
+	}
+
+	// Exactly one of go_ahead / no_go must have run.
+	goAheadStatus := app.GetStepStatus("go_ahead")
+	noGoStatus := app.GetStepStatus("no_go")
+	if goAheadStatus == "" && noGoStatus == "" {
+		t.Errorf("expected either go_ahead or no_go to have run, both are empty")
+	}
+	if goAheadStatus != "" && noGoStatus != "" {
+		t.Errorf("expected only one of go_ahead/no_go to run, both have status: go_ahead=%q no_go=%q", goAheadStatus, noGoStatus)
+	}
 }
 
 // TestE2E_CollectHealthParallel validates the parallel iterate + collect + join example.
@@ -281,7 +314,17 @@ func TestE2E_NestedChain(t *testing.T) {
 	if err := app.GetErr(); err != "" {
 		t.Errorf("unexpected infrastructure error: %s", err)
 	}
-	t.Logf("invoke_level_2 status: %s", app.GetStepStatus("invoke_level_2"))
+
+	// Include steps are inlined by the planner at depth > 0; the engine's main
+	// execution loop skips all depth > 0 steps (they are executed only by
+	// sub-step runners inside iterate/branch/parallel containers).
+	// For a purely top-level include chain — no iterate or branch wrappers —
+	// no step events are emitted; the graph remains empty.
+	// Asserting len==0 verifies that the 5-level chain parses, plans, and runs
+	// to completion without infrastructure errors or panics.
+	if got := len(app.GetSteps()); got != 0 {
+		t.Errorf("nested chain: want 0 steps in graph (include-inlined steps are depth>0 and skipped by main loop), got %d", got)
+	}
 }
 
 // TestE2E_EdgeCase_SingleStep validates a runbook with exactly one collector step.
@@ -300,6 +343,18 @@ func TestE2E_EdgeCase_SingleStep(t *testing.T) {
 	if err := app.GetErr(); err != "" {
 		t.Errorf("unexpected infrastructure error: %s", err)
 	}
+
+	// single_step is a collector — it must complete with no stdout output.
+	if got := app.GetStepStatus("single_step"); got != "completed" {
+		t.Errorf("single_step: want %q, got %q", "completed", got)
+	}
+	if got := app.GetStepOutputStr("single_step"); got != "" {
+		t.Errorf("single_step: collector must have empty output, got %q", got)
+	}
+	// The runbook must contain exactly one step.
+	if got := len(app.GetSteps()); got != 1 {
+		t.Errorf("step count: want 1, got %d", got)
+	}
 }
 
 // TestE2E_EdgeCase_Timeout validates a runbook with a single noop step that has a 5s delay.
@@ -315,7 +370,15 @@ func TestE2E_EdgeCase_Timeout(t *testing.T) {
 	if err := app.GetErr(); err != "" {
 		t.Errorf("unexpected infrastructure error: %s", err)
 	}
-	t.Logf("wait_timeout status: %s", app.GetStepStatus("wait_timeout"))
+
+	// Noop step with delay must complete (not fail or remain empty).
+	if got := app.GetStepStatus("wait_timeout"); got != "completed" {
+		t.Errorf("wait_timeout: want %q, got %q", "completed", got)
+	}
+	// Noop steps produce no stdout output.
+	if got := app.GetStepOutputStr("wait_timeout"); got != "" {
+		t.Errorf("wait_timeout: noop must have empty output, got %q", got)
+	}
 }
 
 // TestE2E_EdgeCase_Branch validates a branch runbook where both branches have condition "true"
