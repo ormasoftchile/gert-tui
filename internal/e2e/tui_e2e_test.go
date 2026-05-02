@@ -315,15 +315,16 @@ func TestE2E_NestedChain(t *testing.T) {
 		t.Errorf("unexpected infrastructure error: %s", err)
 	}
 
-	// Include steps are inlined by the planner at depth > 0; the engine's main
-	// execution loop skips all depth > 0 steps (they are executed only by
-	// sub-step runners inside iterate/branch/parallel containers).
-	// For a purely top-level include chain — no iterate or branch wrappers —
-	// no step events are emitted; the graph remains empty.
-	// Asserting len==0 verifies that the 5-level chain parses, plans, and runs
-	// to completion without infrastructure errors or panics.
-	if got := len(app.GetSteps()); got != 0 {
-		t.Errorf("nested chain: want 0 steps in graph (include-inlined steps are depth>0 and skipped by main loop), got %d", got)
+	// With the planner fix, include children are emitted at depth=0 (post-order)
+	// and executed by the main loop. All 5 steps must be visible and completed.
+	wantIDs := []string{"done", "invoke_level_5", "invoke_level_4", "invoke_level_3", "invoke_level_2"}
+	if got := len(app.GetSteps()); got != 5 {
+		t.Errorf("nested chain: want 5 steps in graph, got %d", got)
+	}
+	for _, id := range wantIDs {
+		if got := app.GetStepStatus(id); got != "completed" {
+			t.Errorf("step %q: want status %q, got %q", id, "completed", got)
+		}
 	}
 }
 
