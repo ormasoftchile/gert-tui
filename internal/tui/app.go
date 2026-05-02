@@ -171,6 +171,7 @@ if m.graph.Node(msg.StepID) == nil {
 m.graph.AddNode(session.RunNode{
 ID:     msg.StepID,
 Name:   title,
+Kind:   session.NodeKind(msg.Type),
 Status: session.NodeStatusRunning,
 Depth:  0,
 })
@@ -380,8 +381,12 @@ return StepListStyle.Width(width).Height(height).MaxHeight(height).Render(conten
 // renderOutput renders the right panel with step output.
 // Uses the RunGraph's focused output: shows a single step's output when focused,
 // or all step outputs aggregated when unfocused.
+// Falls back to a detail card when a focused step has no output.
 func (m *TUIApp) renderOutput(width, height int) string {
 raw := m.graph.FocusedOutput()
+if raw == "" {
+raw = m.stepDetailCard()
+}
 lines := strings.Split(raw, "\n")
 
 // Show last N lines that fit
@@ -393,6 +398,24 @@ visibleLines := lines[startLine:]
 content := strings.Join(visibleLines, "\n")
 
 return OutputPanelStyle.Width(width).Height(height).MaxHeight(height).Render(content)
+}
+
+// stepDetailCard returns metadata about the focused step when it has no output,
+// or an aggregate summary when nothing is focused.
+func (m *TUIApp) stepDetailCard() string {
+node := m.graph.Focused()
+if node == nil {
+// Nothing focused — show placeholder
+return "(no output)"
+}
+kind := string(node.Kind)
+if kind == "" {
+kind = "—"
+}
+icon := StepStatusIcon(string(node.Status))
+sep := strings.Repeat("─", 24)
+return fmt.Sprintf("%s  %s\n%s\nKind:    %s\nStatus:  %s %s\n\n(no output)",
+icon, node.Name, sep, kind, icon, string(node.Status))
 }
 
 // renderStatusBar renders the bottom status bar.

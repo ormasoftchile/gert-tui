@@ -555,3 +555,88 @@ t.Errorf("display[%d] %q: got Depth=%d, want %d", i, w.id, got[i].Depth, w.depth
 }
 }
 }
+
+// Right panel content tests
+
+// TestApp_RightPanel_DetailCard_NoOutput verifies that focusing a step with no output
+// shows a detail card with its name, kind, and status — not a blank panel.
+func TestApp_RightPanel_DetailCard_NoOutput(t *testing.T) {
+app := tui.NewTUIApp(session.NewFakeSession(session.NewScript()), "test")
+m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+app = m.(*tui.TUIApp)
+
+app, _ = sendMsg(app, session.StepStartedMsg{StepID: "done", Title: "Chain complete", Type: "noop", NestDepth: 0, DisplayOrder: 0})
+app, _ = sendMsg(app, session.StepCompletedMsg{StepID: "done"})
+
+app.FocusStep("done")
+
+got := app.GetRightPanelContent()
+
+if !strings.Contains(got, "Chain complete") {
+t.Errorf("detail card should contain step name 'Chain complete', got:\n%s", got)
+}
+if !strings.Contains(got, "noop") {
+t.Errorf("detail card should contain kind 'noop', got:\n%s", got)
+}
+if !strings.Contains(got, "completed") {
+t.Errorf("detail card should contain status 'completed', got:\n%s", got)
+}
+if !strings.Contains(got, "(no output)") {
+t.Errorf("detail card should contain '(no output)', got:\n%s", got)
+}
+}
+
+// TestApp_RightPanel_StepOutput verifies that when a step has captured stdout, the right
+// panel shows that output (not the detail card).
+func TestApp_RightPanel_StepOutput(t *testing.T) {
+app := tui.NewTUIApp(session.NewFakeSession(session.NewScript()), "test")
+m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+app = m.(*tui.TUIApp)
+
+app, _ = sendMsg(app, session.StepStartedMsg{StepID: "ping", Title: "Ping host", Type: "cli", NestDepth: 0, DisplayOrder: 0})
+app, _ = sendMsg(app, session.StepOutputMsg{StepID: "ping", Text: "PING 8.8.8.8: 56 bytes"})
+app, _ = sendMsg(app, session.StepCompletedMsg{StepID: "ping"})
+
+app.FocusStep("ping")
+
+got := app.GetRightPanelContent()
+
+if !strings.Contains(got, "PING 8.8.8.8") {
+t.Errorf("right panel should show stdout when available, got:\n%s", got)
+}
+if strings.Contains(got, "Kind:") {
+t.Errorf("right panel should not show detail card when output exists, got:\n%s", got)
+}
+}
+
+// TestApp_RightPanel_Unfocused_NoOutput verifies that when nothing is focused and no step
+// has output, the panel shows the "(no output)" placeholder.
+func TestApp_RightPanel_Unfocused_NoOutput(t *testing.T) {
+app := tui.NewTUIApp(session.NewFakeSession(session.NewScript()), "test")
+m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+app = m.(*tui.TUIApp)
+
+app, _ = sendMsg(app, session.StepStartedMsg{StepID: "s1", Title: "Noop", Type: "noop"})
+app, _ = sendMsg(app, session.StepCompletedMsg{StepID: "s1"})
+
+got := app.GetRightPanelContent()
+if !strings.Contains(got, "(no output)") {
+t.Errorf("unfocused panel with no output should show '(no output)', got:\n%s", got)
+}
+}
+
+// TestApp_RightPanel_Unfocused_WithOutput verifies that unfocused panel aggregates all step output.
+func TestApp_RightPanel_Unfocused_WithOutput(t *testing.T) {
+app := tui.NewTUIApp(session.NewFakeSession(session.NewScript()), "test")
+m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+app = m.(*tui.TUIApp)
+
+app, _ = sendMsg(app, session.StepStartedMsg{StepID: "s1", Title: "Step 1", Type: "cli"})
+app, _ = sendMsg(app, session.StepOutputMsg{StepID: "s1", Text: "line from step1"})
+app, _ = sendMsg(app, session.StepCompletedMsg{StepID: "s1"})
+
+got := app.GetRightPanelContent()
+if !strings.Contains(got, "line from step1") {
+t.Errorf("unfocused panel with output should show aggregated output, got:\n%s", got)
+}
+}

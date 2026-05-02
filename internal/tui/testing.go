@@ -201,3 +201,14 @@ func (m *TUIApp) GetNodeProvenance(nodeID string) (*session.StepRef, *session.Ru
 func (m *TUIApp) AddTestNode(node session.RunNode) {
 	m.graph.AddNode(node)
 }
+
+// GetRightPanelContent returns the unstyled text that the right panel would display.
+// This mirrors renderOutput's content selection: step output when available, or the
+// detail card (name/kind/status) for steps with no output, or "(no output)" when idle.
+func (m *TUIApp) GetRightPanelContent() string {
+	raw := m.graph.FocusedOutput()
+	if raw == "" {
+		raw = m.stepDetailCard()
+	}
+	return raw
+}
