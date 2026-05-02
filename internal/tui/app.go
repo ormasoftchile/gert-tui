@@ -55,10 +55,11 @@ focusedStepIdx int
 
 // StepView is a display-friendly representation of a step.
 type StepView struct {
-ID     string
-Name   string
-Status string // "pending" | "running" | "done" | "completed" | "failed" | "skipped"
-Depth  int
+ID           string
+Name         string
+Status       string // "pending" | "running" | "done" | "completed" | "failed" | "skipped"
+Depth        int
+DisplayOrder int
 }
 
 // Spinner characters (braille dots)
@@ -165,7 +166,7 @@ title := msg.Title
 if title == "" {
 title = msg.StepID
 }
-m.addOrUpdateStep(msg.StepID, title, "running", 0)
+m.addOrUpdateStep(msg.StepID, title, "running", msg.NestDepth, msg.DisplayOrder)
 if m.graph.Node(msg.StepID) == nil {
 m.graph.AddNode(session.RunNode{
 ID:     msg.StepID,
@@ -518,7 +519,10 @@ return
 }
 
 // addOrUpdateStep adds a new step or updates an existing one.
-func (m *TUIApp) addOrUpdateStep(stepID, name, status string, depth int) {
+// New steps are inserted at the position matching displayOrder so the list
+// always reflects the runbook authoring order (parent before children),
+// regardless of post-order execution.
+func (m *TUIApp) addOrUpdateStep(stepID, name, status string, depth, displayOrder int) {
 for i := range m.steps {
 if m.steps[i].ID == stepID {
 m.steps[i].Name = name
@@ -527,10 +531,21 @@ m.steps[i].Depth = depth
 return
 }
 }
-m.steps = append(m.steps, StepView{
-ID:     stepID,
-Name:   name,
-Status: status,
-Depth:  depth,
-})
+entry := StepView{
+ID:           stepID,
+Name:         name,
+Status:       status,
+Depth:        depth,
+DisplayOrder: displayOrder,
+}
+// Insert in display order position.
+for i, s := range m.steps {
+if s.DisplayOrder > displayOrder {
+m.steps = append(m.steps, StepView{})
+copy(m.steps[i+1:], m.steps[i:])
+m.steps[i] = entry
+return
+}
+}
+m.steps = append(m.steps, entry)
 }

@@ -27,9 +27,11 @@ type Session interface {
 
 // StepStartedMsg indicates a step has begun execution.
 type StepStartedMsg struct {
-	StepID string
-	Title  string
-	Type   string
+	StepID       string
+	Title        string
+	Type         string
+	NestDepth    int
+	DisplayOrder int
 }
 
 // StepOutputMsg carries streaming output from a running step.

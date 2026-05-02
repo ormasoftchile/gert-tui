@@ -198,10 +198,14 @@ func (s *LiveSession) translateEvent(evt engine.Event) tea.Msg {
 		stepID, _ := evt.Payload["step_id"].(string)
 		title, _ := evt.Payload["name"].(string)
 		stepType, _ := evt.Payload["kind"].(string)
+		nestDepth, _ := evt.Payload["nest_depth"].(float64)
+		displayOrder, _ := evt.Payload["display_order"].(float64)
 		return StepStartedMsg{
-			StepID: stepID,
-			Title:  title,
-			Type:   stepType,
+			StepID:       stepID,
+			Title:        title,
+			Type:         stepType,
+			NestDepth:    int(nestDepth),
+			DisplayOrder: int(displayOrder),
 		}
 
 	case "step/output":
