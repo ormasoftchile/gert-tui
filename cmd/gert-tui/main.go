@@ -106,7 +106,7 @@ func main() {
 	}
 
 	// 4. Create TUI app with the session
-	app := tui.NewTUIApp(sess, displayName)
+	app := tui.NewTUIAppWithRunbookPath(sess, displayName, runbookPath)
 
 	// 5. Start bubbletea (owns the main goroutine)
 	p := tea.NewProgram(app, tea.WithAltScreen())

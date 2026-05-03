@@ -58,6 +58,15 @@ focusedStepIdx int
 // cleared on the matching iterate/iteration_completed (with the trailing
 // value retained so late events from that iteration land on the right row).
 activeIteration map[string]iterationState
+
+// Preview mode: when true the right pane shows the runbook's structural
+// preview (asciigraph) instead of step output. Toggled with 'p'.
+previewMode bool
+// previewText is the cached asciigraph rendering, computed on first toggle.
+previewText string
+// runbookPath is the absolute path to the runbook file, used to build
+// the preview document on demand. Empty disables preview mode.
+runbookPath string
 }
 
 // iterationState records the metadata of an in-flight iterate iteration so
@@ -122,6 +131,15 @@ activeIteration:   make(map[string]iterationState),
 }
 }
 
+// NewTUIAppWithRunbookPath constructs a TUIApp like NewTUIApp but also
+// records the absolute runbook path so the user can press 'p' to view a
+// structural preview of the runbook in the right pane.
+func NewTUIAppWithRunbookPath(sess session.Session, runbookName, runbookPath string) *TUIApp {
+	app := NewTUIApp(sess, runbookName)
+	app.runbookPath = runbookPath
+	return app
+}
+
 // Init implements tea.Model.
 func (m *TUIApp) Init() tea.Cmd {
 return waitForSessionMsg(m.sess.Msgs())
@@ -158,6 +176,15 @@ return m, tea.Quit
 if m.activeInteraction == nil {
 if msg.Type == tea.KeyRunes && string(msg.Runes) == "q" {
 return m, tea.Quit
+}
+// 'p' toggles preview mode (structural view of the runbook)
+// in the right pane. Only enabled when we have a runbook path.
+if msg.Type == tea.KeyRunes && string(msg.Runes) == "p" && m.runbookPath != "" {
+	m.previewMode = !m.previewMode
+	if m.previewMode && m.previewText == "" {
+		m.previewText = buildPreviewText(m.runbookPath)
+	}
+	return m, nil
 }
 }
 		// Step focus navigation — only when run is completed and no interaction is active.
@@ -488,6 +515,9 @@ return StepListStyle.Width(width).Height(height).MaxHeight(height).Render(conten
 // or all step outputs aggregated when unfocused.
 // Falls back to a detail card when a focused step has no output.
 func (m *TUIApp) renderOutput(width, height int) string {
+if m.previewMode {
+	return m.renderPreviewPane(width, height)
+}
 raw := m.graph.FocusedOutput()
 if raw == "" {
 raw = m.stepDetailCard()
