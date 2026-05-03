@@ -200,12 +200,20 @@ func (s *LiveSession) translateEvent(evt engine.Event) tea.Msg {
 		stepType, _ := evt.Payload["kind"].(string)
 		nestDepth := toInt(evt.Payload["nest_depth"])
 		displayOrder := toInt(evt.Payload["display_order"])
+		parentStepID, _ := evt.Payload["parent_step_id"].(string)
+		parentKind, _ := evt.Payload["parent_kind"].(string)
+		includeAlias, _ := evt.Payload["include_alias"].(string)
+		branchLabel, _ := evt.Payload["branch_label"].(string)
 		return StepStartedMsg{
 			StepID:       stepID,
 			Title:        title,
 			Type:         stepType,
 			NestDepth:    nestDepth,
 			DisplayOrder: displayOrder,
+			ParentStepID: parentStepID,
+			ParentKind:   parentKind,
+			IncludeAlias: includeAlias,
+			BranchLabel:  branchLabel,
 		}
 
 	case "step/output":
@@ -238,6 +246,30 @@ func (s *LiveSession) translateEvent(evt engine.Event) tea.Msg {
 	case "run/failed":
 		reason, _ := evt.Payload["error"].(string)
 		return RunFailedMsg{Reason: reason}
+
+	case "iterate/iteration_started":
+		stepID, _ := evt.Payload["step_id"].(string)
+		as, _ := evt.Payload["as"].(string)
+		return IterationStartedMsg{
+			StepID: stepID,
+			Index:  toInt(evt.Payload["iteration_index"]),
+			Total:  toInt(evt.Payload["iteration_total"]),
+			As:     as,
+			Value:  evt.Payload["value"],
+		}
+
+	case "iterate/iteration_completed":
+		stepID, _ := evt.Payload["step_id"].(string)
+		as, _ := evt.Payload["as"].(string)
+		status, _ := evt.Payload["status"].(string)
+		return IterationCompletedMsg{
+			StepID: stepID,
+			Index:  toInt(evt.Payload["iteration_index"]),
+			Total:  toInt(evt.Payload["iteration_total"]),
+			As:     as,
+			Value:  evt.Payload["value"],
+			Status: status,
+		}
 
 	default:
 		// Unknown event kind, ignore

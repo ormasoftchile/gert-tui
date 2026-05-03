@@ -516,18 +516,19 @@ func TestView_StepTitleShownInStepList(t *testing.T) {
 }
 
 
-// TestApp_DisplayOrder checks that addOrUpdateStep inserts steps in DisplayOrder position.
-// It simulates the nested-chain execution order (deepest-first) and asserts the display
-// slice ends up in authoring order (shallowest-first).
+// TestApp_DisplayOrder_NestedChain checks that the rendered display reflects
+// authoring order. The engine emits step/started on step entry (outermost
+// first for sequential includes), so arrival order already matches authoring
+// order — we just verify it survives addOrUpdateStep.
 func TestApp_DisplayOrder_NestedChain(t *testing.T) {
 app := tui.NewTUIApp(session.NewFakeSession(session.NewScript()), "test")
 
 msgs := []session.StepStartedMsg{
-{StepID: "done",           Title: "Chain complete", Type: "noop",    NestDepth: 4, DisplayOrder: 4},
-{StepID: "invoke_level_5", Title: "Invoke level 5", Type: "include", NestDepth: 3, DisplayOrder: 3},
-{StepID: "invoke_level_4", Title: "Invoke level 4", Type: "include", NestDepth: 2, DisplayOrder: 2},
-{StepID: "invoke_level_3", Title: "Invoke level 3", Type: "include", NestDepth: 1, DisplayOrder: 1},
 {StepID: "invoke_level_2", Title: "Invoke level 2", Type: "include", NestDepth: 0, DisplayOrder: 0},
+{StepID: "invoke_level_3", Title: "Invoke level 3", Type: "include", NestDepth: 1, DisplayOrder: 1},
+{StepID: "invoke_level_4", Title: "Invoke level 4", Type: "include", NestDepth: 2, DisplayOrder: 2},
+{StepID: "invoke_level_5", Title: "Invoke level 5", Type: "include", NestDepth: 3, DisplayOrder: 3},
+{StepID: "done",           Title: "Chain complete", Type: "noop",    NestDepth: 4, DisplayOrder: 4},
 }
 for _, msg := range msgs {
 m, _ := app.Update(msg)
@@ -581,9 +582,66 @@ t.Errorf("detail card should contain kind 'noop', got:\n%s", got)
 if !strings.Contains(got, "completed") {
 t.Errorf("detail card should contain status 'completed', got:\n%s", got)
 }
-if !strings.Contains(got, "(no output)") {
-t.Errorf("detail card should contain '(no output)', got:\n%s", got)
+if !strings.Contains(got, "(no-op step)") {
+t.Errorf("noop detail card should contain '(no-op step)', got:\n%s", got)
 }
+if strings.Contains(got, "(no output)") {
+t.Errorf("noop detail card should not show '(no output)' placeholder, got:\n%s", got)
+}
+}
+
+// TestApp_RightPanel_IterateDetail verifies that focusing an iterate step
+// produces a structural summary listing each iteration value, instead of the
+// bare "(no output)" placeholder.
+func TestApp_RightPanel_IterateDetail(t *testing.T) {
+	app := tui.NewTUIApp(session.NewFakeSession(session.NewScript()), "test")
+	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	app = m.(*tui.TUIApp)
+
+	app, _ = sendMsg(app, session.StepStartedMsg{StepID: "loop", Title: "Loop", Type: "iterate"})
+	app, _ = sendMsg(app, session.IterationStartedMsg{StepID: "loop", Index: 1, Total: 2, As: "svc", Value: "alpha"})
+	app, _ = sendMsg(app, session.IterationCompletedMsg{StepID: "loop", Index: 1, Total: 2, As: "svc", Value: "alpha", Status: "completed"})
+	app, _ = sendMsg(app, session.IterationStartedMsg{StepID: "loop", Index: 2, Total: 2, As: "svc", Value: "beta"})
+	app, _ = sendMsg(app, session.IterationCompletedMsg{StepID: "loop", Index: 2, Total: 2, As: "svc", Value: "beta", Status: "completed"})
+	app, _ = sendMsg(app, session.StepCompletedMsg{StepID: "loop"})
+
+	app.FocusStep("loop")
+	got := app.GetRightPanelContent()
+
+	for _, want := range []string{"Iterating over `svc`", "svc = alpha", "svc = beta"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("iterate detail should contain %q, got:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "(no output)") {
+		t.Errorf("iterate detail should not show '(no output)', got:\n%s", got)
+	}
+}
+
+// TestApp_RightPanel_BranchDetail verifies that focusing a branch step
+// produces a summary identifying the taken arm.
+func TestApp_RightPanel_BranchDetail(t *testing.T) {
+	app := tui.NewTUIApp(session.NewFakeSession(session.NewScript()), "test")
+	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	app = m.(*tui.TUIApp)
+
+	app, _ = sendMsg(app, session.StepStartedMsg{StepID: "decide", Title: "Decide", Type: "branch"})
+	app, _ = sendMsg(app, session.StepStartedMsg{
+		StepID: "approve", Title: "Approve", Type: "display",
+		ParentStepID: "decide", ParentKind: "branch", BranchLabel: "All checks passed",
+	})
+	app, _ = sendMsg(app, session.StepCompletedMsg{StepID: "approve"})
+	app, _ = sendMsg(app, session.StepCompletedMsg{StepID: "decide"})
+
+	app.FocusStep("decide")
+	got := app.GetRightPanelContent()
+
+	if !strings.Contains(got, "Taken arm: All checks passed") {
+		t.Errorf("branch detail should report taken arm, got:\n%s", got)
+	}
+	if strings.Contains(got, "(no output)") {
+		t.Errorf("branch detail should not show '(no output)', got:\n%s", got)
+	}
 }
 
 // TestApp_RightPanel_StepOutput verifies that when a step has captured stdout, the right
@@ -638,5 +696,46 @@ app, _ = sendMsg(app, session.StepCompletedMsg{StepID: "s1"})
 got := app.GetRightPanelContent()
 if !strings.Contains(got, "line from step1") {
 t.Errorf("unfocused panel with output should show aggregated output, got:\n%s", got)
+}
+}
+
+// TestApp_FocusNavigationUsesDisplayOrder verifies that ↑/↓ navigation focuses
+// steps in arrival order (which equals authoring order for sequential
+// execution).
+func TestApp_FocusNavigationUsesDisplayOrder(t *testing.T) {
+app := tui.NewTUIApp(session.NewFakeSession(session.NewScript()), "test")
+m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+app = m.(*tui.TUIApp)
+
+msgs := []session.StepStartedMsg{
+{StepID: "invoke_level_2", Title: "Invoke level 2", Type: "include", NestDepth: 0, DisplayOrder: 0},
+{StepID: "invoke_level_3", Title: "Invoke level 3", Type: "include", NestDepth: 1, DisplayOrder: 1},
+{StepID: "invoke_level_4", Title: "Invoke level 4", Type: "include", NestDepth: 2, DisplayOrder: 2},
+{StepID: "invoke_level_5", Title: "Invoke level 5", Type: "include", NestDepth: 3, DisplayOrder: 3},
+{StepID: "done",           Title: "Chain complete", Type: "noop",    NestDepth: 4, DisplayOrder: 4},
+}
+for _, msg := range msgs {
+app, _ = sendMsg(app, msg)
+app, _ = sendMsg(app, session.StepCompletedMsg{StepID: msg.StepID})
+}
+app, _ = sendMsg(app, session.RunCompletedMsg{})
+
+// Press ↓ once — should focus display position 0 = "Invoke level 2"
+app, _ = sendMsg(app, tea.KeyMsg{Type: tea.KeyDown})
+
+got := app.GetRightPanelContent()
+
+if !strings.Contains(got, "Invoke level 2") {
+t.Errorf("navigation to display[0] should show 'Invoke level 2', got:\n%s", got)
+}
+if strings.Contains(got, "Chain complete") {
+t.Errorf("display[0] must NOT show 'Chain complete' (execution order bug), got:\n%s", got)
+}
+
+// Press ↓ again — should focus display position 1 = "Invoke level 3"
+app, _ = sendMsg(app, tea.KeyMsg{Type: tea.KeyDown})
+got = app.GetRightPanelContent()
+if !strings.Contains(got, "Invoke level 3") {
+t.Errorf("navigation to display[1] should show 'Invoke level 3', got:\n%s", got)
 }
 }

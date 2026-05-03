@@ -239,6 +239,22 @@ func TestE2E_CollectHealth(t *testing.T) {
 	if goAheadStatus != "" && noGoStatus != "" {
 		t.Errorf("expected only one of go_ahead/no_go to run, both have status: go_ahead=%q no_go=%q", goAheadStatus, noGoStatus)
 	}
+
+	// Step 4 visual contract: rendered list must show hierarchical addresses,
+	// the include alias annotation, and the taken branch label. The fence
+	// noops `__with`/`__capture` must NOT be visible.
+	view := app.GetView()
+	t.Logf("--- collect-health view ---\n%s", view)
+	for _, want := range []string{"1.1.1 dns_lookup", "(include: check)", "(taken: ", "go_ahead"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("view missing %q\n--- view ---\n%s", want, view)
+		}
+	}
+	for _, forbid := range []string{"__with", "__capture"} {
+		if strings.Contains(view, forbid) {
+			t.Errorf("view should not contain fence noop %q\n--- view ---\n%s", forbid, view)
+		}
+	}
 }
 
 // TestE2E_CollectHealthParallel validates the parallel iterate + collect + join example.

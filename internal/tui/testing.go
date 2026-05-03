@@ -104,13 +104,25 @@ Depth:  n.Depth,
 return views
 }
 
-// GetDisplaySteps returns steps in the display (authoring) order with depth/indent info.
-// Unlike GetSteps (which uses graph insertion order), this reflects m.steps sorted by
-// DisplayOrder — the same order the TUI renders them on screen.
+// GetDisplaySteps returns steps in render (tree) order with depth/indent info.
+// This matches what the user sees in the rendered step list, including any
+// synthesized include rows.
 func (m *TUIApp) GetDisplaySteps() []StepView {
-	result := make([]StepView, len(m.steps))
-	copy(result, m.steps)
-	return result
+	rows := m.buildStepRows()
+	out := make([]StepView, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, r.step)
+	}
+	return out
+}
+
+// GetRawSteps returns m.steps in arrival order, including hidden fence noops
+// (`__with`/`__capture`). Use this when you need raw structural metadata
+// (ParentID, IncludeAlias, etc.) for every event the engine fired.
+func (m *TUIApp) GetRawSteps() []StepView {
+	out := make([]StepView, len(m.steps))
+	copy(out, m.steps)
+	return out
 }
 
 // GetStepOutputStr returns the accumulated stdout captured for a CLI step.

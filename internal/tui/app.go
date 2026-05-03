@@ -2,6 +2,7 @@ package tui
 
 import (
 "fmt"
+"sort"
 "strings"
 "time"
 
@@ -51,15 +52,50 @@ lastFormPrompt string // prompt text of the most recent FormRequestMsg
 // focusedStepIdx is the index into m.graph.Nodes() of the currently focused step.
 // -1 means no step is focused (show aggregate output).
 focusedStepIdx int
+
+// activeIteration tracks, per iterate step ID, the 1-based index of the
+// iteration currently running. Updated on iterate/iteration_started and
+// cleared on the matching iterate/iteration_completed (with the trailing
+// value retained so late events from that iteration land on the right row).
+activeIteration map[string]iterationState
+}
+
+// iterationState records the metadata of an in-flight iterate iteration so
+// child step rows can be tagged and grouped.
+type iterationState struct {
+	Index int
+	Total int
+	As    string
+	Value string
 }
 
 // StepView is a display-friendly representation of a step.
 type StepView struct {
-ID           string
-Name         string
-Status       string // "pending" | "running" | "done" | "completed" | "failed" | "skipped"
-Depth        int
-DisplayOrder int
+	ID           string
+	Name         string
+	Status       string // "pending" | "running" | "done" | "completed" | "failed" | "skipped"
+	Kind         string // "cli" | "tool" | "iterate" | "branch" | "include" | ...
+	Depth        int
+	DisplayOrder int
+
+	// Structural metadata mirrored from the engine's step/started event.
+	// Empty when the step is top-level.
+	ParentID     string
+	ParentKind   string // "iterate" | "branch" | "parallel" | "include" | "compensate"
+	IncludeAlias string
+	BranchLabel  string
+
+	// Iteration disambiguation: when this step ran inside an iterate body
+	// IterationIndex is the 1-based iteration number it belongs to (0 means
+	// not part of an iterate). The same step ID will appear once per
+	// iteration; rows are keyed by (ID, IterationIndex) instead of just ID.
+	IterationIndex int
+	// IterationAs and IterationValue carry the loop variable name and the
+	// bound value for the iteration that owns this row. Populated for the
+	// rendered iteration-header row and for child rows so the right pane
+	// can label them.
+	IterationAs    string
+	IterationValue string
 }
 
 // Spinner characters (braille dots)
@@ -82,6 +118,7 @@ status:            "running",
 width:             80,
 height:            24,
 focusedStepIdx:    -1,
+activeIteration:   make(map[string]iterationState),
 }
 }
 
@@ -123,35 +160,61 @@ if msg.Type == tea.KeyRunes && string(msg.Runes) == "q" {
 return m, tea.Quit
 }
 }
-// Step focus navigation — only when run is completed and no interaction is active.
-if m.status == "completed" && m.activeInteraction == nil {
-nodes := m.graph.Nodes()
-n := len(nodes)
-if n > 0 {
-switch {
-case msg.Type == tea.KeyUp || (msg.Type == tea.KeyRunes && string(msg.Runes) == "k"):
-if m.focusedStepIdx <= 0 {
-m.focusedStepIdx = n - 1
-} else {
-m.focusedStepIdx--
-}
-m.graph.Focus(nodes[m.focusedStepIdx].ID)
-return m, nil
-case msg.Type == tea.KeyDown || (msg.Type == tea.KeyRunes && string(msg.Runes) == "j"):
-if m.focusedStepIdx < 0 || m.focusedStepIdx >= n-1 {
-m.focusedStepIdx = 0
-} else {
-m.focusedStepIdx++
-}
-m.graph.Focus(nodes[m.focusedStepIdx].ID)
-return m, nil
-case msg.Type == tea.KeyEsc:
-m.focusedStepIdx = -1
-m.graph.Unfocus()
-return m, nil
-}
-}
-}
+		// Step focus navigation — only when run is completed and no interaction is active.
+		if m.status == "completed" && m.activeInteraction == nil {
+			// Navigate over the *displayed* rows so the visible cursor and
+			// keyboard movement stay in lockstep. Skip rows that don't map
+			// to a real m.steps entry (synthetic include rows whose include
+			// was never emitted, iteration headers).
+			rows := m.buildStepRows()
+			nav := make([]int, 0, len(rows))
+			for _, r := range rows {
+				if r.focusIdx < 0 {
+					continue
+				}
+				if r.step.Kind == "__iteration_header__" {
+					continue
+				}
+				nav = append(nav, r.focusIdx)
+			}
+			n := len(nav)
+			if n > 0 {
+				findPos := func() int {
+					for i, idx := range nav {
+						if idx == m.focusedStepIdx {
+							return i
+						}
+					}
+					return -1
+				}
+				switch {
+				case msg.Type == tea.KeyUp || (msg.Type == tea.KeyRunes && string(msg.Runes) == "k"):
+					pos := findPos()
+					if pos <= 0 {
+						pos = n - 1
+					} else {
+						pos--
+					}
+					m.focusedStepIdx = nav[pos]
+					m.graph.Focus(m.steps[m.focusedStepIdx].ID)
+					return m, nil
+				case msg.Type == tea.KeyDown || (msg.Type == tea.KeyRunes && string(msg.Runes) == "j"):
+					pos := findPos()
+					if pos < 0 || pos >= n-1 {
+						pos = 0
+					} else {
+						pos++
+					}
+					m.focusedStepIdx = nav[pos]
+					m.graph.Focus(m.steps[m.focusedStepIdx].ID)
+					return m, nil
+				case msg.Type == tea.KeyEsc:
+					m.focusedStepIdx = -1
+					m.graph.Unfocus()
+					return m, nil
+				}
+			}
+		}
 // Delegate to active interaction
 if m.activeInteraction != nil {
 next, cmd := m.activeInteraction.Update(msg)
@@ -166,7 +229,7 @@ title := msg.Title
 if title == "" {
 title = msg.StepID
 }
-m.addOrUpdateStep(msg.StepID, title, "running", msg.NestDepth, msg.DisplayOrder)
+m.addOrUpdateStep(msg, title, "running")
 if m.graph.Node(msg.StepID) == nil {
 m.graph.AddNode(session.RunNode{
 ID:     msg.StepID,
@@ -210,6 +273,21 @@ case session.StepSkippedMsg:
 m.setStepStatus(msg.StepID, "skipped")
 m.graph.Apply(session.NodeEvent{NodeID: msg.StepID, Status: session.NodeStatusSkipped})
 m.spinning = false
+return m, waitForSessionMsg(m.sess.Msgs())
+
+case session.IterationStartedMsg:
+state := iterationState{
+Index: msg.Index,
+Total: msg.Total,
+As:    msg.As,
+Value: fmt.Sprint(msg.Value),
+}
+m.activeIteration[msg.StepID] = state
+m.addIterationHeader(msg.StepID, state)
+return m, waitForSessionMsg(m.sess.Msgs())
+
+case session.IterationCompletedMsg:
+delete(m.activeIteration, msg.StepID)
 return m, waitForSessionMsg(m.sess.Msgs())
 
 case session.RunCompletedMsg:
@@ -340,22 +418,49 @@ StepRunningStyle.Render(truncate(fmt.Sprintf("Runbook: %s", m.runbookName))),
 "",
 }
 
+rows := m.buildStepRows()
 var stepLines []string
-for i, step := range m.steps {
+for i, r := range rows {
+indent := strings.Repeat("  ", r.step.Depth)
+
+// Iteration headers are rendered as a banner row, not a numbered step.
+if r.step.Kind == "__iteration_header__" {
+banner := fmt.Sprintf("%s── %s ──", indent, r.step.Name)
+stepLines = append(stepLines, lipgloss.NewStyle().Faint(true).Render(truncate(banner)))
+continue
+}
+
 var icon string
-if step.Status == "running" {
+if r.step.Status == "running" {
 icon = spinnerFrames[m.spinnerFrame]
 } else {
-icon = StepStatusIcon(step.Status)
+icon = StepStatusIcon(r.step.Status)
 }
-style := StepStatusStyle(step.Status)
-indent := strings.Repeat("  ", step.Depth)
-rawLine := truncate(fmt.Sprintf("%s %s%d. %s", icon, indent, i+1, step.Name))
+style := StepStatusStyle(r.step.Status)
+label := r.step.Name
+// Add include alias annotation on synthetic include rows.
+if r.includeAlias != "" {
+label = fmt.Sprintf("%s  (include: %s)", label, r.includeAlias)
+}
+// Annotate branch arm bodies with the arm label (which arm fired).
+if r.step.ParentKind == "branch" && r.step.BranchLabel != "" {
+label = fmt.Sprintf("%s  (taken: %s)", label, r.step.BranchLabel)
+}
+// Annotate iterate steps with their loop variable + total iteration count
+// observed so far.
+if r.step.Kind == "iterate" {
+n, as := m.iterateBadgeFor(r.step.ID)
+if as != "" && n > 0 {
+label = fmt.Sprintf("%s  (iterate over %s, %d×)", label, as, n)
+}
+}
+rawLine := truncate(fmt.Sprintf("%s %s%s %s", icon, indent, r.address, label))
 line := style.Render(rawLine)
 // Highlight the focused step with bold+underline and a ▶ prefix.
-if m.focusedStepIdx >= 0 && i == m.focusedStepIdx {
+if m.focusedStepIdx >= 0 && r.focusIdx == m.focusedStepIdx {
 line = lipgloss.NewStyle().Bold(true).Underline(true).Render("▶ " + rawLine)
 }
+_ = i
 stepLines = append(stepLines, line)
 }
 
@@ -401,21 +506,164 @@ return OutputPanelStyle.Width(width).Height(height).MaxHeight(height).Render(con
 }
 
 // stepDetailCard returns metadata about the focused step when it has no output,
-// or an aggregate summary when nothing is focused.
+// or an aggregate summary when nothing is focused. For structural step kinds
+// (iterate, branch, end, noop, include) it produces a kind-specific summary
+// instead of the bare "(no output)" placeholder.
 func (m *TUIApp) stepDetailCard() string {
-node := m.graph.Focused()
-if node == nil {
-// Nothing focused — show placeholder
-return "(no output)"
+	node := m.graph.Focused()
+	if node == nil {
+		// Nothing focused — show placeholder
+		return "(no output)"
+	}
+	kind := string(node.Kind)
+	if kind == "" {
+		kind = "—"
+	}
+	icon := StepStatusIcon(string(node.Status))
+	sep := strings.Repeat("─", 24)
+	header := fmt.Sprintf("%s  %s\n%s\nKind:    %s\nStatus:  %s %s",
+		icon, node.Name, sep, kind, icon, string(node.Status))
+
+	// Look up the matching StepView for richer detail.
+	var sv *StepView
+	for i := range m.steps {
+		if m.steps[i].ID == node.ID {
+			sv = &m.steps[i]
+			break
+		}
+	}
+
+	switch session.NodeKind(kind) {
+	case session.NodeKindIterate:
+		return header + "\n\n" + m.iterateDetail(node.ID)
+	case session.NodeKindBranch:
+		return header + "\n\n" + m.branchDetail(node.ID)
+	}
+	if sv != nil {
+		switch sv.Kind {
+		case "end":
+			return header + "\n\n(runbook end marker)"
+		case "noop":
+			return header + "\n\n(no-op step)"
+		case "include":
+			return header + "\n\n" + m.includeDetail(node.ID)
+		}
+	}
+	return header + "\n\n(no output)"
 }
-kind := string(node.Kind)
-if kind == "" {
-kind = "—"
+
+// iterateDetail summarizes an iterate step's iterations, listing each value
+// with its iteration's roll-up status.
+func (m *TUIApp) iterateDetail(iterateID string) string {
+	type iter struct {
+		index    int
+		as       string
+		value    string
+		status   string
+		hasChild bool
+	}
+	iters := map[int]*iter{}
+	// First gather iteration headers.
+	for i := range m.steps {
+		s := &m.steps[i]
+		if s.Kind == "__iteration_header__" && s.ParentID == iterateID {
+			iters[s.IterationIndex] = &iter{
+				index:  s.IterationIndex,
+				as:     s.IterationAs,
+				value:  s.IterationValue,
+				status: "running",
+			}
+		}
+	}
+	// Roll up child statuses by iteration index.
+	for i := range m.steps {
+		s := &m.steps[i]
+		if s.IterationIndex == 0 || s.Kind == "__iteration_header__" {
+			continue
+		}
+		// Walk parents to find if this descends from iterateID.
+		cur := s.ParentID
+		for cur != "" {
+			if cur == iterateID {
+				break
+			}
+			found := false
+			for j := range m.steps {
+				if m.steps[j].ID == cur {
+					cur = m.steps[j].ParentID
+					found = true
+					break
+				}
+			}
+			if !found {
+				cur = ""
+			}
+		}
+		if cur != iterateID {
+			continue
+		}
+		it := iters[s.IterationIndex]
+		if it == nil {
+			continue
+		}
+		it.hasChild = true
+		switch s.Status {
+		case "failed":
+			it.status = "failed"
+		case "running":
+			if it.status != "failed" {
+				it.status = "running"
+			}
+		case "completed", "skipped":
+			if it.status != "failed" && it.status != "running" {
+				it.status = "completed"
+			}
+		}
+	}
+	if len(iters) == 0 {
+		return "(no iterations yet)"
+	}
+	keys := make([]int, 0, len(iters))
+	for k := range iters {
+		keys = append(keys, k)
+	}
+	sort.Ints(keys)
+	first := iters[keys[0]]
+	lines := []string{fmt.Sprintf("Iterating over `%s`  (%d)", first.as, len(iters))}
+	for _, k := range keys {
+		it := iters[k]
+		// Compute completed iteration status: if no children seen, leave as-is.
+		ico := StepStatusIcon(it.status)
+		lines = append(lines, fmt.Sprintf("  %s %s = %s", ico, it.as, it.value))
+	}
+	return strings.Join(lines, "\n")
 }
-icon := StepStatusIcon(string(node.Status))
-sep := strings.Repeat("─", 24)
-return fmt.Sprintf("%s  %s\n%s\nKind:    %s\nStatus:  %s %s\n\n(no output)",
-icon, node.Name, sep, kind, icon, string(node.Status))
+
+// branchDetail summarizes a branch step by reporting the taken arm.
+func (m *TUIApp) branchDetail(branchID string) string {
+	for i := range m.steps {
+		s := &m.steps[i]
+		if s.ParentID == branchID && s.ParentKind == "branch" && s.BranchLabel != "" {
+			return fmt.Sprintf("Taken arm: %s\n  → %s", s.BranchLabel, s.Name)
+		}
+	}
+	return "(no arm taken yet)"
+}
+
+// includeDetail summarizes an include step by listing its direct children.
+func (m *TUIApp) includeDetail(includeID string) string {
+	var lines []string
+	for i := range m.steps {
+		s := &m.steps[i]
+		if s.ParentID == includeID {
+			ico := StepStatusIcon(s.Status)
+			lines = append(lines, fmt.Sprintf("  %s %s", ico, s.Name))
+		}
+	}
+	if len(lines) == 0 {
+		return "(no nested steps yet)"
+	}
+	return "Nested steps:\n" + strings.Join(lines, "\n")
 }
 
 // renderStatusBar renders the bottom status bar.
@@ -531,9 +779,11 @@ return PromptPanelStyle.Width(width - 2).Height(innerH).Render(content)
 
 // Helper methods
 
-// setStepStatus updates the status of a step by ID.
+// setStepStatus updates the status of a step by ID. When the step ran inside
+// an active iterate iteration, the most recently added matching row (i.e. the
+// current iteration) is updated.
 func (m *TUIApp) setStepStatus(stepID, status string) {
-for i := range m.steps {
+for i := len(m.steps) - 1; i >= 0; i-- {
 if m.steps[i].ID == stepID {
 m.steps[i].Status = status
 return
@@ -541,34 +791,439 @@ return
 }
 }
 
-// addOrUpdateStep adds a new step or updates an existing one.
-// New steps are inserted at the position matching displayOrder so the list
-// always reflects the runbook authoring order (parent before children),
-// regardless of post-order execution.
-func (m *TUIApp) addOrUpdateStep(stepID, name, status string, depth, displayOrder int) {
-for i := range m.steps {
-if m.steps[i].ID == stepID {
-m.steps[i].Name = name
-m.steps[i].Status = status
-m.steps[i].Depth = depth
-return
+// iterateBadgeFor counts how many iteration headers exist for the given
+// iterate step ID and returns (count, loopVarName). Returns (0, "") when no
+// iteration has run yet.
+func (m *TUIApp) iterateBadgeFor(iterateStepID string) (int, string) {
+	prefix := fmt.Sprintf("__iter__:%s:", iterateStepID)
+	n := 0
+	as := ""
+	for i := range m.steps {
+		if strings.HasPrefix(m.steps[i].ID, prefix) {
+			n++
+			if as == "" {
+				as = m.steps[i].IterationAs
+			}
+		}
+	}
+	return n, as
 }
+
+// stepRow is the rendered form of a step entry, with computed hierarchical
+// address and any synthetic include/iteration framing.
+type stepRow struct {
+	step         StepView
+	address      string // e.g. "1.", "1.1", "1.1.1", "2.1✓"
+	includeAlias string // when this row is a synthetic include header
+	focusIdx     int    // index back into m.steps, or -1 for synthetic rows
 }
-entry := StepView{
-ID:           stepID,
-Name:         name,
-Status:       status,
-Depth:        depth,
-DisplayOrder: displayOrder,
+
+// buildStepRows walks m.steps and produces a flat list of rendered rows with
+// hierarchical addresses, ordered by tree position (DFS pre-order) rather
+// than arrival order. This is necessary because the engine emits step/started
+// in execution order, which for inlined includes is post-order (children
+// fire before their including parent).
+//
+// Include parents (e.g. `check_host`) never fire their own step/started event,
+// but the engine emits two synthetic noop fence steps named
+// `<include>__with` and `<include>__capture` whose ParentID points to the
+// include's grandparent. We use the __with row to recover that linkage,
+// synthesize an include row, and hide the fence noops.
+func (m *TUIApp) buildStepRows() []stepRow {
+	// Each m.steps entry is uniquely identified by (ID, IterationIndex).
+	// We build a tree using internal node-keys derived from this pair.
+	nodeKey := func(stepID string, iterIdx int) string {
+		if iterIdx == 0 {
+			return stepID + "#0"
+		}
+		return fmt.Sprintf("%s#%d", stepID, iterIdx)
+	}
+	headerKey := func(iterateID string, iterIdx int) string {
+		return fmt.Sprintf("__iter__:%s:%d#%d", iterateID, iterIdx, iterIdx)
+	}
+
+	// 1. Index __with fence rows by (includeID, iterationIndex) so we can
+	// recover an include's parent linkage and alias for any iteration.
+	type includeMeta struct {
+		grandparentID   string
+		grandparentKind string
+		depth           int
+		alias           string
+		arrivalOrder    int
+		iterIndex       int
+	}
+	includeIdx := map[string]includeMeta{} // key: includeID#iterIdx
+	for i, s := range m.steps {
+		if strings.HasSuffix(s.ID, "__with") && s.Kind == "noop" {
+			incID := strings.TrimSuffix(s.ID, "__with")
+			key := nodeKey(incID, s.IterationIndex)
+			includeIdx[key] = includeMeta{
+				grandparentID:   s.ParentID,
+				grandparentKind: s.ParentKind,
+				depth:           s.Depth,
+				alias:           s.IncludeAlias,
+				arrivalOrder:    i,
+				iterIndex:       s.IterationIndex,
+			}
+		}
+	}
+
+	// 2. Build the node table.
+	type node struct {
+		key          string
+		parentKey    string
+		parentKind   string
+		arrivalIdx   int
+		focusIdx     int       // index into m.steps, -1 for synthetic
+		view         *StepView // pointer into m.steps when focusIdx>=0
+		synthetic    bool
+		includeAlias string
+	}
+	nodes := []node{}
+	nodeByKey := map[string]int{}
+	addNode := func(n node) int {
+		idx := len(nodes)
+		nodes = append(nodes, n)
+		nodeByKey[n.key] = idx
+		return idx
+	}
+
+	// First pass: register every visible step.
+	for i := range m.steps {
+		s := &m.steps[i]
+		if s.Kind == "noop" && (strings.HasSuffix(s.ID, "__with") || strings.HasSuffix(s.ID, "__capture")) {
+			continue
+		}
+		// Determine this row's parent key.
+		var parentKey string
+		switch {
+		case s.Kind == "__iteration_header__":
+			// Iteration headers nest directly under the iterate step.
+			parentKey = nodeKey(s.ParentID, 0)
+		case s.IterationIndex > 0 && s.ParentKind == "iterate":
+			// Direct child of iterate inside an iteration: nest under that
+			// iteration's header.
+			parentKey = headerKey(s.ParentID, s.IterationIndex)
+		case s.IterationIndex > 0:
+			// Inside an iteration but parent is non-iterate (e.g. include).
+			// Parent's row was created with the same iteration index.
+			parentKey = nodeKey(s.ParentID, s.IterationIndex)
+		default:
+			parentKey = nodeKey(s.ParentID, 0)
+		}
+		// Top-level rows have ParentID="", so parentKey = "#0" — collapse to "".
+		if s.ParentID == "" {
+			parentKey = ""
+		}
+		addNode(node{
+			key:        nodeKey(s.ID, s.IterationIndex),
+			parentKey:  parentKey,
+			parentKind: s.ParentKind,
+			arrivalIdx: i,
+			focusIdx:   i,
+			view:       s,
+		})
+	}
+
+	// Second pass: synthesize include parents whose children are present but
+	// the include itself never fired (sub-engine path). One synthetic row
+	// per (includeID, iterationIndex).
+	type includeNeed struct {
+		id        string
+		iterIndex int
+	}
+	needed := []includeNeed{}
+	seen := map[string]bool{}
+	for i := range m.steps {
+		s := &m.steps[i]
+		if s.ParentKind != "include" || s.ParentID == "" {
+			continue
+		}
+		key := nodeKey(s.ParentID, s.IterationIndex)
+		if seen[key] {
+			continue
+		}
+		if _, exists := nodeByKey[key]; exists {
+			continue
+		}
+		seen[key] = true
+		needed = append(needed, includeNeed{id: s.ParentID, iterIndex: s.IterationIndex})
+	}
+	for _, n := range needed {
+		key := nodeKey(n.id, n.iterIndex)
+		meta, hasMeta := includeIdx[key]
+		if !hasMeta {
+			// Best-effort fallback to any iteration's metadata.
+			for _, im := range includeIdx {
+				if im.alias != "" {
+					meta = im
+					break
+				}
+			}
+		}
+		// Determine the include's parent key (relative to its iteration).
+		var parentKey string
+		if n.iterIndex > 0 && meta.grandparentKind == "iterate" {
+			parentKey = headerKey(meta.grandparentID, n.iterIndex)
+		} else {
+			parentKey = nodeKey(meta.grandparentID, n.iterIndex)
+		}
+		if meta.grandparentID == "" {
+			parentKey = ""
+		}
+		addNode(node{
+			key:        key,
+			parentKey:  parentKey,
+			parentKind: meta.grandparentKind,
+			arrivalIdx: meta.arrivalOrder,
+			focusIdx:   -1,
+			view: &StepView{
+				ID:             n.id,
+				Name:           n.id,
+				Status:         "running",
+				Kind:           "include",
+				Depth:          meta.depth,
+				ParentID:       meta.grandparentID,
+				ParentKind:     meta.grandparentKind,
+				IncludeAlias:   meta.alias,
+				IterationIndex: n.iterIndex,
+			},
+			synthetic:    true,
+			includeAlias: meta.alias,
+		})
+	}
+
+	// 3. Build children adjacency, sorted by arrival index for stable order.
+	children := map[string][]int{}
+	var roots []int
+	for i, n := range nodes {
+		if n.parentKey == "" {
+			roots = append(roots, i)
+		} else if _, ok := nodeByKey[n.parentKey]; ok {
+			children[n.parentKey] = append(children[n.parentKey], i)
+		} else {
+			roots = append(roots, i)
+		}
+	}
+	sortByArrival := func(ids []int) {
+		sort.SliceStable(ids, func(a, b int) bool {
+			return nodes[ids[a]].arrivalIdx < nodes[ids[b]].arrivalIdx
+		})
+	}
+	sortByArrival(roots)
+	for k := range children {
+		sortByArrival(children[k])
+	}
+
+	// Roll up status onto synthetic include rows: if all visible children
+	// are completed/skipped, mark the synthetic parent completed; if any
+	// child failed, mark failed. Multiple passes handle nested includes.
+	for pass := 0; pass < 5; pass++ {
+		changed := false
+		for i := range nodes {
+			if !nodes[i].synthetic {
+				continue
+			}
+			kids := children[nodes[i].key]
+			if len(kids) == 0 {
+				continue
+			}
+			allDone := true
+			anyFailed := false
+			for _, k := range kids {
+				st := nodes[k].view.Status
+				if st == "failed" {
+					anyFailed = true
+					allDone = false
+					break
+				}
+				if st != "completed" && st != "skipped" {
+					allDone = false
+				}
+			}
+			newStatus := nodes[i].view.Status
+			switch {
+			case anyFailed:
+				newStatus = "failed"
+			case allDone:
+				newStatus = "completed"
+			}
+			if newStatus != nodes[i].view.Status {
+				nodes[i].view.Status = newStatus
+				changed = true
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+
+	// 4. DFS pre-order, computing hierarchical addresses.
+	rows := make([]stepRow, 0, len(nodes))
+	var visit func(idx int, parentAddr string, siblingIdx int)
+	visit = func(idx int, parentAddr string, siblingIdx int) {
+		n := nodes[idx]
+		view := *n.view
+		var addr string
+		switch {
+		case view.Kind == "__iteration_header__":
+			// Iteration headers don't get an address.
+			addr = ""
+		case parentAddr == "":
+			addr = fmt.Sprintf("%d.", siblingIdx+1)
+		default:
+			base := strings.TrimSuffix(parentAddr, ".")
+			if view.ParentKind == "branch" {
+				glyph := "✓"
+				if view.Status == "failed" {
+					glyph = "✗"
+				}
+				addr = fmt.Sprintf("%s.%d%s", base, siblingIdx+1, glyph)
+			} else {
+				addr = fmt.Sprintf("%s.%d", base, siblingIdx+1)
+			}
+		}
+		rows = append(rows, stepRow{
+			step:         view,
+			address:      addr,
+			includeAlias: n.includeAlias,
+			focusIdx:     n.focusIdx,
+		})
+		// For iteration headers, addresses for children should number from 1
+		// inside the header — pass parentAddr (the iterate's address) so
+		// children get e.g. 1.1, 1.2.
+		nextParentAddr := addr
+		if view.Kind == "__iteration_header__" {
+			nextParentAddr = parentAddr
+		}
+		for j, childIdx := range children[n.key] {
+			visit(childIdx, nextParentAddr, j)
+		}
+	}
+	for j, rootIdx := range roots {
+		visit(rootIdx, "", j)
+	}
+	return rows
 }
-// Insert in display order position.
-for i, s := range m.steps {
-if s.DisplayOrder > displayOrder {
-m.steps = append(m.steps, StepView{})
-copy(m.steps[i+1:], m.steps[i:])
-m.steps[i] = entry
-return
+
+// addOrUpdateStep adds a new step or updates an existing one from a
+// StepStartedMsg. Steps inside an active iterate iteration are keyed by
+// (stepID, iterationIndex) so each iteration produces its own row. Steps
+// outside any iterate are keyed by stepID only.
+func (m *TUIApp) addOrUpdateStep(msg session.StepStartedMsg, name, status string) {
+	iterState, iterOwner := m.activeIterationFor(msg.ParentStepID)
+	for i := range m.steps {
+		if m.steps[i].ID != msg.StepID {
+			continue
+		}
+		// When inside an iterate, only collide with the row from the SAME
+		// iteration; a different iteration index becomes a new row.
+		if iterOwner != "" && m.steps[i].IterationIndex != iterState.Index {
+			continue
+		}
+		m.steps[i].Name = name
+		m.steps[i].Status = status
+		m.steps[i].Depth = msg.NestDepth
+		m.steps[i].Kind = msg.Type
+		m.steps[i].ParentID = msg.ParentStepID
+		m.steps[i].ParentKind = msg.ParentKind
+		m.steps[i].IncludeAlias = msg.IncludeAlias
+		m.steps[i].BranchLabel = msg.BranchLabel
+		return
+	}
+	entry := StepView{
+		ID:           msg.StepID,
+		Name:         name,
+		Status:       status,
+		Kind:         msg.Type,
+		Depth:        msg.NestDepth,
+		DisplayOrder: msg.DisplayOrder,
+		ParentID:     msg.ParentStepID,
+		ParentKind:   msg.ParentKind,
+		IncludeAlias: msg.IncludeAlias,
+		BranchLabel:  msg.BranchLabel,
+	}
+	if iterOwner != "" {
+		entry.IterationIndex = iterState.Index
+		entry.IterationAs = iterState.As
+		entry.IterationValue = iterState.Value
+	}
+	m.steps = append(m.steps, entry)
 }
+
+// activeIterationFor walks the parent-ID chain from parentID upward (using
+// already-stored StepViews) and returns the iteration state of the nearest
+// ancestor whose ID is in m.activeIteration. The returned ownerID is "" when
+// no iterate ancestor is currently iterating.
+//
+// When the chain hits a parent that has no event of its own (e.g. an include
+// step that the engine never emits), we fall back to the matching `__with`
+// fence row to continue walking, and we trust the most-recent such row to
+// reflect the current iteration.
+func (m *TUIApp) activeIterationFor(parentID string) (iterationState, string) {
+	visited := map[string]bool{}
+	for parentID != "" && !visited[parentID] {
+		if state, ok := m.activeIteration[parentID]; ok {
+			return state, parentID
+		}
+		visited[parentID] = true
+		next := ""
+		// Direct lookup first.
+		for i := len(m.steps) - 1; i >= 0; i-- {
+			if m.steps[i].ID == parentID {
+				next = m.steps[i].ParentID
+				break
+			}
+		}
+		// Fallback: include parents have no row of their own. Look for a
+		// matching `__with` fence row (most recent wins so we land on the
+		// current iteration).
+		if next == "" {
+			fence := parentID + "__with"
+			for i := len(m.steps) - 1; i >= 0; i-- {
+				if m.steps[i].ID == fence {
+					if state, ok := m.activeIteration[m.steps[i].ParentID]; ok {
+						return state, m.steps[i].ParentID
+					}
+					next = m.steps[i].ParentID
+					break
+				}
+			}
+		}
+		parentID = next
+	}
+	return iterationState{}, ""
 }
-m.steps = append(m.steps, entry)
+
+// addIterationHeader inserts (or updates) a synthetic header row marking the
+// start of an iteration, e.g. `── svc = registry.npmjs.org ──`. The row is
+// keyed by (iterateStepID, iterationIndex) and never collides with subsequent
+// iterations of the same iterate.
+func (m *TUIApp) addIterationHeader(iterateStepID string, state iterationState) {
+	headerID := fmt.Sprintf("__iter__:%s:%d", iterateStepID, state.Index)
+	for i := range m.steps {
+		if m.steps[i].ID == headerID {
+			return
+		}
+	}
+	// Look up the iterate row to inherit its depth.
+	depth := 0
+	for i := range m.steps {
+		if m.steps[i].ID == iterateStepID {
+			depth = m.steps[i].Depth + 1
+			break
+		}
+	}
+	m.steps = append(m.steps, StepView{
+		ID:             headerID,
+		Name:           fmt.Sprintf("%s = %s", state.As, state.Value),
+		Status:         "running",
+		Kind:           "__iteration_header__",
+		Depth:          depth,
+		ParentID:       iterateStepID,
+		ParentKind:     "iterate",
+		IterationIndex: state.Index,
+		IterationAs:    state.As,
+		IterationValue: state.Value,
+	})
 }

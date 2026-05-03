@@ -32,6 +32,12 @@ type StepStartedMsg struct {
 	Type         string
 	NestDepth    int
 	DisplayOrder int
+	// Structural metadata (see /Volumes/Projects/gert/pkg/engine/run.go ResolvedStep).
+	// Empty when the step is top-level.
+	ParentStepID string
+	ParentKind   string // "iterate" | "branch" | "parallel" | "include" | "compensate"
+	IncludeAlias string
+	BranchLabel  string
 }
 
 // StepOutputMsg carries streaming output from a running step.
@@ -62,6 +68,30 @@ type RunCompletedMsg struct{}
 // RunFailedMsg indicates the entire run failed.
 type RunFailedMsg struct {
 	Reason string
+}
+
+// IterationStartedMsg indicates the iterate executor entered a new iteration
+// of its loop body. StepID is the iterate step's own ID. As is the loop
+// variable name (e.g. "svc"); Value is the current bound value
+// (e.g. "registry.npmjs.org"). Index/Total are 1-based; Total may be -1 when
+// the size of the collection is not yet known.
+type IterationStartedMsg struct {
+	StepID string
+	Index  int
+	Total  int
+	As     string
+	Value  any
+}
+
+// IterationCompletedMsg signals end-of-iteration. Status is "completed" or
+// "failed".
+type IterationCompletedMsg struct {
+	StepID string
+	Index  int
+	Total  int
+	As     string
+	Value  any
+	Status string
 }
 
 // ChoiceOption is a single selectable option with a display label and a value
