@@ -6,26 +6,45 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/ormasoftchile/gert/pkg/preview"
+	"github.com/ormasoftchile/gert/pkg/preview/render/asciigraph"
 )
 
-// buildPreviewText parses the runbook at path and returns an ASCII tree.
-// Errors surface as the returned string so the right pane can show them
-// directly instead of crashing the TUI.
-func buildPreviewText(runbookPath string) string {
-	if runbookPath == "" {
-		return "preview: no runbook path"
+// ensurePreviewDoc lazily parses the runbook into a graphdoc.Document the
+// first time the user toggles preview mode. Errors are stashed on the model
+// so the pane can render them inline.
+func (m *TUIApp) ensurePreviewDoc() {
+	if m.previewDoc != nil || m.previewErr != nil {
+		return
 	}
-	return preview.ASCIIGraph(context.Background(), runbookPath)
+	if m.runbookPath == "" {
+		return
+	}
+	doc, err := preview.BuildDocument(context.Background(), m.runbookPath, false)
+	if err != nil {
+		m.previewErr = err
+		return
+	}
+	m.previewDoc = doc
 }
 
-// renderPreviewPane renders the asciigraph preview text into the right
-// panel, clipped to height. Press 'p' again to dismiss.
+// renderPreviewPane renders the asciigraph preview into the right panel.
+// When the runState has any node entries, RenderWithState is used so the
+// tree shows live status glyphs; otherwise the structural Render is used.
+// Press 'p' to dismiss.
 func (m *TUIApp) renderPreviewPane(width, height int) string {
-	body := m.previewText
-	if body == "" {
-		body = "(preview unavailable — press p to dismiss)"
-	}
 	header := lipgloss.NewStyle().Bold(true).Render("Runbook Preview (press p to return)")
+
+	var body string
+	switch {
+	case m.previewErr != nil:
+		body = "preview error: " + m.previewErr.Error()
+	case m.previewDoc == nil:
+		body = "(preview unavailable — no runbook path)"
+	case m.runState != nil:
+		body = asciigraph.RenderWithState(m.previewDoc, m.runState)
+	default:
+		body = asciigraph.Render(m.previewDoc)
+	}
 	body = header + "\n\n" + body
 	lines := strings.Split(body, "\n")
 	if len(lines) > height {

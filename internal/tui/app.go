@@ -10,6 +10,9 @@ tea "github.com/charmbracelet/bubbletea"
 "github.com/charmbracelet/lipgloss"
 "github.com/ormasoftchile/gert-tui/internal/interaction"
 "github.com/ormasoftchile/gert-tui/internal/session"
+"github.com/ormasoftchile/gert/pkg/engine"
+"github.com/ormasoftchile/gert/pkg/preview/graphdoc"
+"github.com/ormasoftchile/gert/pkg/preview/runstate"
 )
 
 // TUIApp is the main bubbletea Model for the 3-panel TUI.
@@ -62,8 +65,14 @@ activeIteration map[string]iterationState
 // Preview mode: when true the right pane shows the runbook's structural
 // preview (asciigraph) instead of step output. Toggled with 'p'.
 previewMode bool
-// previewText is the cached asciigraph rendering, computed on first toggle.
-previewText string
+// previewDoc is the cached graph document (parsed once on first toggle).
+previewDoc *graphdoc.Document
+// previewErr is set if the document failed to build, so the pane can
+// show the error inline instead of crashing.
+previewErr error
+// runState mirrors session events into runstate.State so preview mode
+// can show live status overlays via asciigraph.RenderWithState.
+runState *runstate.State
 // runbookPath is the absolute path to the runbook file, used to build
 // the preview document on demand. Empty disables preview mode.
 runbookPath string
@@ -128,6 +137,7 @@ width:             80,
 height:            24,
 focusedStepIdx:    -1,
 activeIteration:   make(map[string]iterationState),
+runState:          runstate.New(),
 }
 }
 
@@ -181,8 +191,8 @@ return m, tea.Quit
 // in the right pane. Only enabled when we have a runbook path.
 if msg.Type == tea.KeyRunes && string(msg.Runes) == "p" && m.runbookPath != "" {
 	m.previewMode = !m.previewMode
-	if m.previewMode && m.previewText == "" {
-		m.previewText = buildPreviewText(m.runbookPath)
+	if m.previewMode {
+		m.ensurePreviewDoc()
 	}
 	return m, nil
 }
@@ -257,6 +267,7 @@ if title == "" {
 title = msg.StepID
 }
 m.addOrUpdateStep(msg, title, "running")
+m.runState.Apply(engine.Event{Kind: "step/started", Payload: map[string]any{"step_id": msg.StepID}})
 if m.graph.Node(msg.StepID) == nil {
 m.graph.AddNode(session.RunNode{
 ID:     msg.StepID,
@@ -283,12 +294,14 @@ return m, waitForSessionMsg(m.sess.Msgs())
 
 case session.StepCompletedMsg:
 m.setStepStatus(msg.StepID, "completed")
+m.runState.Apply(engine.Event{Kind: "step/completed", Payload: map[string]any{"step_id": msg.StepID}})
 m.graph.Apply(session.NodeEvent{NodeID: msg.StepID, Status: session.NodeStatusCompleted})
 m.spinning = false
 return m, waitForSessionMsg(m.sess.Msgs())
 
 case session.StepFailedMsg:
 m.setStepStatus(msg.StepID, "failed")
+m.runState.Apply(engine.Event{Kind: "step/failed", Payload: map[string]any{"step_id": msg.StepID, "error": msg.Reason}})
 m.graph.Apply(session.NodeEvent{NodeID: msg.StepID, Status: session.NodeStatusFailed})
 m.spinning = false
 if msg.Reason != "" {
@@ -298,6 +311,7 @@ return m, waitForSessionMsg(m.sess.Msgs())
 
 case session.StepSkippedMsg:
 m.setStepStatus(msg.StepID, "skipped")
+m.runState.Apply(engine.Event{Kind: "step/skipped", Payload: map[string]any{"step_id": msg.StepID}})
 m.graph.Apply(session.NodeEvent{NodeID: msg.StepID, Status: session.NodeStatusSkipped})
 m.spinning = false
 return m, waitForSessionMsg(m.sess.Msgs())
