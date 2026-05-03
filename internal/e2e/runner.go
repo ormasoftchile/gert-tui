@@ -151,9 +151,23 @@ func (r *TUITestRunner) Run() *tui.TUIApp {
 			// Check if run finished
 			status := app.GetRunStatus()
 			if status == "completed" || status == "failed" {
-				// Give it a moment to process final messages
-				time.Sleep(100 * time.Millisecond)
-				return app
+				// The run/completed event may arrive before late step/completed
+				// events from sub-engines (branch/iterate) that publish via
+				// subEventsCh. Drain the message channel for a short grace
+				// period so per-step statuses settle before the test asserts.
+				drainDeadline := time.After(500 * time.Millisecond)
+				for {
+					select {
+					case <-drainDeadline:
+						return app
+					case msg, ok := <-sess.Msgs():
+						if !ok {
+							return app
+						}
+						m3, _ := app.Update(msg)
+						app = m3.(*tui.TUIApp)
+					}
+				}
 			}
 		}
 	}
