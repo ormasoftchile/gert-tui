@@ -32,29 +32,40 @@ func TestPreviewMode_TogglesAndShowsTree(t *testing.T) {
 	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	app = m.(*tui.TUIApp)
 
-	if strings.Contains(app.GetView(), "Runbook Preview") {
+	if strings.Contains(app.GetView(), "Runbook Tree") {
 		t.Fatalf("preview shown before toggle:\n%s", app.GetView())
 	}
 
+	// Press 1: off -> ascii tree
 	m, _ = app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
 	app = m.(*tui.TUIApp)
 
 	view := app.GetView()
 	for _, want := range []string{
-		"Runbook Preview",
+		"Runbook Tree",
 		"collect-health",
 		"check_loop",
 		"if All checks passed",
 	} {
 		if !strings.Contains(view, want) {
-			t.Errorf("preview pane missing %q in:\n%s", want, view)
+			t.Errorf("ascii preview pane missing %q in:\n%s", want, view)
 		}
 	}
 
+	// Press 2: ascii -> prose
 	m, _ = app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
 	app = m.(*tui.TUIApp)
-	if strings.Contains(app.GetView(), "Runbook Preview") {
-		t.Errorf("preview pane still shown after second 'p'")
+	view = app.GetView()
+	if !strings.Contains(view, "Runbook Prose") {
+		t.Errorf("prose mode header missing in:\n%s", view)
+	}
+
+	// Press 3: prose -> off
+	m, _ = app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+	app = m.(*tui.TUIApp)
+	view = app.GetView()
+	if strings.Contains(view, "Runbook Tree") || strings.Contains(view, "Runbook Prose") {
+		t.Errorf("preview pane still shown after cycling back to off:\n%s", view)
 	}
 }
 
@@ -68,7 +79,7 @@ func TestPreviewMode_NoRunbookPathDoesNotToggle(t *testing.T) {
 	m, _ = app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
 	app = m.(*tui.TUIApp)
 
-	if strings.Contains(app.GetView(), "Runbook Preview") {
+	if strings.Contains(app.GetView(), "Runbook Tree") || strings.Contains(app.GetView(), "Runbook Prose") {
 		t.Errorf("preview should not toggle without a runbook path")
 	}
 }

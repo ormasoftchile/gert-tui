@@ -62,9 +62,11 @@ focusedStepIdx int
 // value retained so late events from that iteration land on the right row).
 activeIteration map[string]iterationState
 
-// Preview mode: when true the right pane shows the runbook's structural
-// preview (asciigraph) instead of step output. Toggled with 'p'.
-previewMode bool
+// Preview mode: cycles through previewModeOff, previewModeAscii,
+// previewModeProse using 'p'. Off shows step output (or the metadata
+// detail card); ascii shows the structural tree; prose shows the
+// rendered Markdown narrative.
+previewMode previewModeKind
 // previewDoc is the cached graph document (parsed once on first toggle).
 previewDoc *graphdoc.Document
 // previewErr is set if the document failed to build, so the pane can
@@ -86,6 +88,16 @@ type iterationState struct {
 	As    string
 	Value string
 }
+
+// previewModeKind enumerates the right-pane preview modes that 'p' cycles
+// through.
+type previewModeKind int
+
+const (
+	previewModeOff previewModeKind = iota
+	previewModeAscii
+	previewModeProse
+)
 
 // StepView is a display-friendly representation of a step.
 type StepView struct {
@@ -187,11 +199,18 @@ if m.activeInteraction == nil {
 if msg.Type == tea.KeyRunes && string(msg.Runes) == "q" {
 return m, tea.Quit
 }
-// 'p' toggles preview mode (structural view of the runbook)
+// 'p' cycles preview mode (output → asciigraph → prose → output)
 // in the right pane. Only enabled when we have a runbook path.
 if msg.Type == tea.KeyRunes && string(msg.Runes) == "p" && m.runbookPath != "" {
-	m.previewMode = !m.previewMode
-	if m.previewMode {
+	switch m.previewMode {
+	case previewModeOff:
+		m.previewMode = previewModeAscii
+	case previewModeAscii:
+		m.previewMode = previewModeProse
+	default:
+		m.previewMode = previewModeOff
+	}
+	if m.previewMode != previewModeOff {
 		m.ensurePreviewDoc()
 	}
 	return m, nil
@@ -267,7 +286,7 @@ if title == "" {
 title = msg.StepID
 }
 m.addOrUpdateStep(msg, title, "running")
-m.runState.Apply(engine.Event{Kind: "step/started", Payload: map[string]any{"step_id": msg.StepID}})
+m.runState.Apply(engine.Event{Kind: "step/started", Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Payload: map[string]any{"step_id": msg.StepID}})
 if m.graph.Node(msg.StepID) == nil {
 m.graph.AddNode(session.RunNode{
 ID:     msg.StepID,
@@ -294,14 +313,14 @@ return m, waitForSessionMsg(m.sess.Msgs())
 
 case session.StepCompletedMsg:
 m.setStepStatus(msg.StepID, "completed")
-m.runState.Apply(engine.Event{Kind: "step/completed", Payload: map[string]any{"step_id": msg.StepID}})
+m.runState.Apply(engine.Event{Kind: "step/completed", Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Payload: map[string]any{"step_id": msg.StepID}})
 m.graph.Apply(session.NodeEvent{NodeID: msg.StepID, Status: session.NodeStatusCompleted})
 m.spinning = false
 return m, waitForSessionMsg(m.sess.Msgs())
 
 case session.StepFailedMsg:
 m.setStepStatus(msg.StepID, "failed")
-m.runState.Apply(engine.Event{Kind: "step/failed", Payload: map[string]any{"step_id": msg.StepID, "error": msg.Reason}})
+m.runState.Apply(engine.Event{Kind: "step/failed", Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Payload: map[string]any{"step_id": msg.StepID, "error": msg.Reason}})
 m.graph.Apply(session.NodeEvent{NodeID: msg.StepID, Status: session.NodeStatusFailed})
 m.spinning = false
 if msg.Reason != "" {
@@ -311,7 +330,7 @@ return m, waitForSessionMsg(m.sess.Msgs())
 
 case session.StepSkippedMsg:
 m.setStepStatus(msg.StepID, "skipped")
-m.runState.Apply(engine.Event{Kind: "step/skipped", Payload: map[string]any{"step_id": msg.StepID}})
+m.runState.Apply(engine.Event{Kind: "step/skipped", Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Payload: map[string]any{"step_id": msg.StepID}})
 m.graph.Apply(session.NodeEvent{NodeID: msg.StepID, Status: session.NodeStatusSkipped})
 m.spinning = false
 return m, waitForSessionMsg(m.sess.Msgs())
@@ -529,7 +548,7 @@ return StepListStyle.Width(width).Height(height).MaxHeight(height).Render(conten
 // or all step outputs aggregated when unfocused.
 // Falls back to a detail card when a focused step has no output.
 func (m *TUIApp) renderOutput(width, height int) string {
-if m.previewMode {
+if m.previewMode != previewModeOff {
 	return m.renderPreviewPane(width, height)
 }
 raw := m.graph.FocusedOutput()
@@ -565,8 +584,28 @@ func (m *TUIApp) stepDetailCard() string {
 	}
 	icon := StepStatusIcon(string(node.Status))
 	sep := strings.Repeat("─", 24)
-	header := fmt.Sprintf("%s  %s\n%s\nKind:    %s\nStatus:  %s %s",
-		icon, node.Name, sep, kind, icon, string(node.Status))
+	header := fmt.Sprintf("%s  %s\n%s\nID:      %s\nKind:    %s\nStatus:  %s %s",
+		icon, node.Name, sep, node.ID, kind, icon, string(node.Status))
+
+	// Append timing + attempt + error from runState when available.
+	if m.runState != nil {
+		ns := m.runState.Get(node.ID)
+		if ns.StartedAt != nil {
+			header += "\nStarted: " + ns.StartedAt.Local().Format("15:04:05")
+		}
+		if ns.FinishedAt != nil {
+			header += "\nEnded:   " + ns.FinishedAt.Local().Format("15:04:05")
+		}
+		if ns.DurationMs > 0 {
+			header += "\nElapsed: " + formatDuration(ns.DurationMs)
+		}
+		if ns.Attempt > 1 {
+			header += fmt.Sprintf("\nAttempt: %d", ns.Attempt)
+		}
+		if ns.Error != "" {
+			header += "\nError:   " + ns.Error
+		}
+	}
 
 	// Look up the matching StepView for richer detail.
 	var sv *StepView
@@ -594,6 +633,20 @@ func (m *TUIApp) stepDetailCard() string {
 		}
 	}
 	return header + "\n\n(no output)"
+}
+
+// formatDuration converts a millisecond duration into a compact human
+// label (e.g. "230ms", "1.4s", "1m02s").
+func formatDuration(ms int64) string {
+	if ms < 1000 {
+		return fmt.Sprintf("%dms", ms)
+	}
+	if ms < 60_000 {
+		return fmt.Sprintf("%.1fs", float64(ms)/1000.0)
+	}
+	mins := ms / 60_000
+	secs := (ms % 60_000) / 1000
+	return fmt.Sprintf("%dm%02ds", mins, secs)
 }
 
 // iterateDetail summarizes an iterate step's iterations, listing each value
@@ -739,13 +792,13 @@ currentStep,
 stepCount,
 m.status)
 
-line2 := "  q: quit  │  ↑↓: scroll   │  ?: help"
+line2 := "  q: quit  │  ↑↓: scroll  │  p: preview  │  ?: help"
 
 if m.status == "completed" {
 if m.focusedStepIdx >= 0 {
-line2 = "  ✓ Run complete — ↑↓ navigate steps  │  Esc: show all  │  q: quit"
+line2 = "  ✓ Run complete — ↑↓ navigate steps  │  p: preview  │  Esc: show all  │  q: quit"
 } else {
-line2 = "  ✓ Run complete — ↑↓ to navigate steps  │  q: quit"
+line2 = "  ✓ Run complete — ↑↓ to navigate steps  │  p: preview  │  q: quit"
 }
 } else if m.status == "failed" {
 line2 = "  ✗ Run failed — press q to exit"
