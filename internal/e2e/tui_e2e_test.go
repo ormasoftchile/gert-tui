@@ -153,6 +153,7 @@ func TestE2E_NetDiag_FinalCertification(t *testing.T) {
 
 // TestE2E_SimpleHealthCheck validates the simple-health-check example runbook.
 func TestE2E_SimpleHealthCheck(t *testing.T) {
+	e2e.RequireNetwork(t)
 	runner := e2e.NewTUITestRunner(t, "../../../gert/examples/simple-health-check/simple-health-check.runbook.yaml").
 		WithTimeout(30 * time.Second).
 		AnswerForm(map[string]any{
@@ -196,6 +197,7 @@ func TestE2E_SimpleHealthCheck(t *testing.T) {
 // accumulate report → branch on errors → display result → type:end.
 // Asserts: both hostnames appear in the rendered output, iterate ran twice, run completes.
 func TestE2E_CollectHealth(t *testing.T) {
+	e2e.RequireNetwork(t)
 	runner := e2e.NewTUITestRunner(t, "../../../gert/examples/collect-health/collect-health.runbook.yaml").
 		WithTimeout(90 * time.Second)
 	// No form answers needed — runbook ends with display steps + type:end.
