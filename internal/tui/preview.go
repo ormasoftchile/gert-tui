@@ -20,7 +20,7 @@ func (m *TUIApp) ensurePreviewDoc() {
 	if m.runbookPath == "" {
 		return
 	}
-	doc, err := preview.BuildDocument(context.Background(), m.runbookPath, false)
+	doc, err := preview.BuildDocument(context.Background(), m.runbookPath, true)
 	if err != nil {
 		m.previewErr = err
 		return
