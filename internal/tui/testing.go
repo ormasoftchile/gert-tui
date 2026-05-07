@@ -170,12 +170,15 @@ func (m *TUIApp) GetFocusedOutput() string {
 // Tests use this to assert on the content of collector/form steps.
 func (m *TUIApp) GetLastFormPrompt() string { return m.lastFormPrompt }
 
-// GetStepCount returns the number of visible steps with the given ID prefix.
-// Useful for counting how many sub-steps appeared (e.g. in iterate).
+// GetStepCount returns the number of visible step rows with the given ID
+// prefix. Counts m.steps entries (which are keyed by (ID, IterationIndex))
+// rather than graph nodes (keyed by ID only), so iterate sub-step rows are
+// counted once per iteration. Useful for asserting that an iterate body
+// ran the expected number of times.
 func (m *TUIApp) GetStepCount(idPrefix string) int {
 count := 0
-for _, node := range m.graph.Nodes() {
-if strings.HasPrefix(node.ID, idPrefix) {
+for i := range m.steps {
+if strings.HasPrefix(m.steps[i].ID, idPrefix) {
 count++
 }
 }

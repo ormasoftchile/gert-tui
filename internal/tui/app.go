@@ -1019,6 +1019,7 @@ func (m *TUIApp) buildStepRows() []stepRow {
 			arrivalIdx: i,
 			focusIdx:   i,
 			view:       s,
+			includeAlias: s.IncludeAlias,
 		})
 	}
 

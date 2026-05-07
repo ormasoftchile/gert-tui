@@ -83,3 +83,29 @@ func TestPreviewMode_NoRunbookPathDoesNotToggle(t *testing.T) {
 		t.Errorf("preview should not toggle without a runbook path")
 	}
 }
+
+// TestPreviewMode_ShowsRegions verifies a kit-declared region from the
+// runbook manifest is rendered as a labelled block in the asciigraph
+// preview pane.
+func TestPreviewMode_ShowsRegions(t *testing.T) {
+	const driChangeRequest = "/Volumes/Projects/gert-domain-dri/pkg/compiler/testdata/change-request.golden.yaml"
+	sess := newFakeSession()
+	app := tui.NewTUIAppWithRunbookPath(sess, "deploy-change", driChangeRequest)
+	m, _ := app.Update(tea.WindowSizeMsg{Width: 160, Height: 50})
+	app = m.(*tui.TUIApp)
+	// Toggle into ascii preview.
+	m, _ = app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+	app = m.(*tui.TUIApp)
+	view := app.GetView()
+	for _, want := range []string{
+		"ops.change-request",
+		"Deploy service",
+		"pre-approval",
+		"rollback-branch",
+	} {
+		if !strings.Contains(view, want) {
+			t.Errorf("region preview missing %q in:\n%s", want, view)
+		}
+	}
+	t.Logf("rendered TUI view:\n%s", view)
+}

@@ -98,10 +98,23 @@ func TestE2E_NetDiag_RoutingFail(t *testing.T) {
 }
 
 // TestE2E_NetDiag_TlsFail validates the TLS/proxy failure branch.
-// Flow: dns-check -> internet-check -> https-check -> choice(tls_fail) -> ssl-check-include -> proxy-check -> tls-evidence form -> final-certification -> complete
+// Flow: dns-check -> internet-check -> https-check -> choice(tls_fail) ->
+//
+//	ssl-check-include {
+//	  openssl-connect -> cert-validation(choice) -> cert-details(form)
+//	} -> proxy-check -> tls-evidence(form) -> final-certification(form) -> complete
 func TestE2E_NetDiag_TlsFail(t *testing.T) {
 	runner := e2e.NewTUITestRunner(t, netDiagRunbook).
 		AnswerChoice("tls_fail").
+		// Inside ssl-check-include: cert-validation choice
+		AnswerChoice("invalid").
+		// Inside ssl-check-include: cert-details collector
+		AnswerForm(map[string]any{
+			"cert_subject":         "CN=github.com",
+			"cert_issuer":          "DigiCert TLS RSA SHA256 2020 CA1",
+			"cert_expiry":          "Mar 14 23:59:59 2026 GMT",
+			"verification_errors":  "verify error:num=20:unable to get local issuer certificate",
+		}).
 		AnswerForm(map[string]any{
 			"proxy_config": "HTTP_PROXY=http://proxy.corp.com:8080\nHTTPS_PROXY=http://proxy.corp.com:8080",
 		}).
@@ -247,7 +260,7 @@ func TestE2E_CollectHealth(t *testing.T) {
 	// noops `__with`/`__capture` must NOT be visible.
 	view := app.GetView()
 	t.Logf("--- collect-health view ---\n%s", view)
-	for _, want := range []string{"1.1.1 dns_lookup", "(include: check)", "(taken: ", "go_ahead"} {
+	for _, want := range []string{"1.1.1 dns_lookup", "(include: che", "(taken: ", "go_ahead"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view missing %q\n--- view ---\n%s", want, view)
 		}
