@@ -1,7 +1,7 @@
 # Decisions
 
 ## 2026-04-28: Project bootstrapped
-- gert-tui is a standalone single-binary TUI diagnostic runner built on gert v2.
+- gert-tui is a standalone single-binary TUI diagnostic runner built on gert.
 - Design reference: /Volumes/Projects/gert/.squad/tmp/brainstorm-ken-tui.md
 - Packaging: go:embed for all assets (runbooks, scripts, optional kit YAML)
 - TUI: bubbletea + lipgloss, 3-panel layout (step list 30% | output 70% | status bar)
@@ -24,19 +24,19 @@
 
 **By:** Deckard  
 **What:** gert-tui implements input.PromptProvider for all interactive prompt modals. The TUI drives execution via RunHandle.Next() + Events() channel. RunOptions.Client = "tui".  
-**Why:** User requirement — gert-tui must adhere to gert v2 interface contracts, not diverge.
+**Why:** User requirement — gert-tui must adhere to gert interface contracts, not diverge.
 
-## 2026-04-28: Use gert v2 runbook format natively
+## 2026-04-28: Use gert runbook format natively
 
 **By:** Deckard  
-**What:** gert-tui uses gert v2 runbook YAML format unchanged. No custom schema, no compiler. gert v2 already has choice, decision, collector, branch, and include step types. Runbooks are portable between gert-tui and regular gert CLI.  
-**Why:** gert v2 pkg/schema already covers all required step types. No duplication needed.  
+**What:** gert-tui uses gert runbook YAML format unchanged. No custom schema, no compiler. gert already has choice, decision, collector, branch, and include step types. Runbooks are portable between gert-tui and regular gert CLI.  
+**Why:** gert pkg/schema already covers all required step types. No duplication needed.  
 **Impact:** §4 Runbook Format rewritten. §3.5 deviation note corrected.
 
 ## 2026-04-28: Tool Model — Three Categories
 
 **By:** Deckard  
-**Decision:** v0 tool model is three-category: (1) gert v2 built-in inline tools, (2) system CLI tools via PATH discovery with fallback chains, (3) embedded scripts extracted to `~/.cache/gert-tui/{sha256}/`.  
+**Decision:** v0 tool model is three-category: (1) gert built-in inline tools, (2) system CLI tools via PATH discovery with fallback chains, (3) embedded scripts extracted to `~/.cache/gert-tui/{sha256}/`.  
 **Rationale:** Supports richer diagnostics (traceroute, dig, etc.) while maintaining distributable-binary model. Pre-flight check enforces fail-fast if system tools absent.  
 **Impact:** Roy must implement `tools/syscli.go` (PATH discovery + fallback chains) and `tools/scripts.go` (extraction + sha256 verification).
 
@@ -153,9 +153,9 @@
 **By:** Roy  
 **Status:** ✅ COMPLETE  
 **What:** net-diag.yaml (network diagnostics), ssl-check.yaml (SSL validation), and cross-compile Makefile shipped. All runbooks embedded; 8.6–8.9MB binaries ready.  
-**Schema Coverage:** All 5 required step types verified (cli, choice, collector, branch, include). No gert v2 schema gaps. Runbooks portable to standard gert CLI.  
+**Schema Coverage:** All 5 required step types verified (cli, choice, collector, branch, include). No gert schema gaps. Runbooks portable to standard gert CLI.  
 **Makefile Targets:** `make build` (local), `make dist` (all 4 platforms: darwin/linux × arm64/amd64), `make test`, `make vet`.  
-**Key Finding:** Zero workarounds needed. gert v2 natively supports full diagnostic workflow.  
+**Key Finding:** Zero workarounds needed. gert natively supports full diagnostic workflow.  
 **Commit:** 6d4f548 — "feat: net-diag.yaml, ssl-check.yaml, Makefile distribution pipeline"  
 **Future Enhancements (NOT v0):** Dynamic DNS targets, platform-specific CLI variants, explicit timeout handling.
 
@@ -293,7 +293,7 @@ Implement filesystem-first runbook resolution with a clear priority chain:
 
 **By:** Cristian Ormazabal (via Copilot)  
 **What:** Any agent writing a runbook MUST (1) read the gert schema first to get valid apiVersion/kind values, and (2) run the actual binary against the runbook before calling it done. Writing a runbook without end-to-end verification is not acceptable.  
-**Why:** User requirement — agents wrote ssl-check.yaml and net-diag.yaml with invalid schema fields (apiVersion: v2 instead of runbook/v2, kind: diagnostic instead of a valid kind) because prompts didn't enforce schema-first authoring or binary verification.
+**Why:** User requirement — agents wrote ssl-check.yaml and net-diag.yaml with invalid schema fields (apiVersion: v2 instead of runbook/v1, kind: diagnostic instead of a valid kind) because prompts didn't enforce schema-first authoring or binary verification.
 
 ## 2026-04-29: Real Test Plan for gert-tui — 5-Layer Go Test Suite
 

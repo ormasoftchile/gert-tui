@@ -6,7 +6,7 @@
 
 ## Decision
 
-Created `internal/session/` package as the adapter layer between gert v2 engine and bubbletea TUI.
+Created `internal/session/` package as the adapter layer between gert engine and bubbletea TUI.
 
 ## Context
 

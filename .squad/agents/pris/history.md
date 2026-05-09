@@ -13,7 +13,7 @@ Design reference: /Volumes/Projects/gert/.squad/tmp/brainstorm-ken-tui.md
 - Event handling: step lifecycle (started/completed/failed/skipped) + run lifecycle events
 - IsImplemented() guards for gradual implementation
 
-**Gert v2 interface contract:**
+**Gert interface contract:**
 - input.PromptProvider: 3 methods (PromptChoice, PromptDecision, PromptForm) taking context.Context
 - RunHandle.State() returns ExecutionPlan; Events() returns <-chan engine.Event
 - Event kinds: step/started, step/completed, step/failed, step/skipped, step/output, run/failed, run/completed
@@ -198,7 +198,7 @@ Design reference: /Volumes/Projects/gert/.squad/tmp/brainstorm-ken-tui.md
 
 **Key Findings:**
 - Roy's runbooks were production-ready on first pass (unexpected green pass)
-- Zero schema gaps in gert v2 for network diagnostics use case
+- Zero schema gaps in gert for network diagnostics use case
 - Runbooks portable between gert-tui and gert CLI (same format, zero extensions)
 - Distribution pipeline verified across 4 platform targets
 

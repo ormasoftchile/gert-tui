@@ -2,7 +2,7 @@
 
 ## Project Context
 - **Repo:** ormasoftchile/gert-tui
-- **Description:** Standalone TUI diagnostic runner — bubbletea UI over gert v2 engine
+- **Description:** Standalone TUI diagnostic runner — bubbletea UI over gert engine
 - **Stack:** Go, bubbletea, lipgloss, go:embed, YAML runbooks
 - **User:** Cristian
 

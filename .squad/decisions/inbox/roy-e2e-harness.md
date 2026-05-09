@@ -11,7 +11,7 @@ Pris needs to write E2E test scenarios that validate the full TUI stack (gert en
 ## Decision
 
 Build `internal/e2e/TUITestRunner` that:
-1. Starts a real gert v2 engine via `pkg/run.Start()`
+1. Starts a real gert engine via `pkg/run.Start()`
 2. Wires it through `session.LiveSession` and `tui.TUIApp`
 3. Auto-answers prompts via scriptable queue instead of simulating keypresses
 4. Returns final TUIApp state for assertions

@@ -24,8 +24,8 @@ Roy completed production runbook implementation (net-diag.yaml, ssl-check.yaml) 
 
 ## Key Outcomes
 
-✅ **Schema Coverage Complete:** gert v2 natively supports all required step types (choice, branch, collector, include, cli)  
-✅ **No Workarounds Needed:** Runbooks are pure gert v2 format, portable between gert-tui and gert CLI  
+✅ **Schema Coverage Complete:** gert natively supports all required step types (choice, branch, collector, include, cli)  
+✅ **No Workarounds Needed:** Runbooks are pure gert format, portable between gert-tui and gert CLI  
 ✅ **Distribution Ready:** Cross-compile Makefile tested; binaries build clean  
 ✅ **Test Coverage Comprehensive:** Asset verification, schema validation, distribution smoke tests, TUI integration tests all pass  
 

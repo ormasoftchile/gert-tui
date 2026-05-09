@@ -1,4 +1,4 @@
-apiVersion: runbook/v2
+apiVersion: runbook/v1
 id: ssl-certificate-check
 name: SSL Certificate Check
 description: TLS certificate validation sub-runbook

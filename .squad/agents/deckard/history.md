@@ -38,8 +38,8 @@ Key decisions (bootstrapped 2026-04-28):
 - Documents evidence model alignment with SubmitEvidence/EvidenceHook
 
 ## Schema Revision (2026-04-28)
-- Revised §4: gert-tui uses gert v2 runbook format natively
-- gert v2 already has: choice, decision, collector, branch, include step types
+- Revised §4: gert-tui uses gert runbook format natively
+- gert already has: choice, decision, collector, branch, include step types
 - No custom YAML parser or compiler needed
 - Updated §3.5 to remove incorrect "TUI compiler" note
 - gert modification: NONE required
@@ -59,10 +59,10 @@ Key decisions (bootstrapped 2026-04-28):
 - **Rachael's UX spec preserved:** Full §9 copied verbatim from `.squad/tmp/rachael-ux-spec.md`
 - **Scope clarified:** v0 is purely TUI interface to gert's existing engine + runbook format
 - **Distribution model:** `go:embed` for runbooks + kit; cross-compile to darwin/linux arm64/amd64
-- **All gert v2 runbooks compatible:** choice, decision, form, branch, include, cli, parallel, iterate, wait_for_event — all work unchanged
+- **All gert runbooks compatible:** choice, decision, form, branch, include, cli, parallel, iterate, wait_for_event — all work unchanged
 
 **Key decisions:**
-- gert-tui has NO custom runbook YAML format — uses gert v2 schema
+- gert-tui has NO custom runbook YAML format — uses gert schema
 - gert-tui has NO custom step types — implements gert's existing types via `PromptProvider`
 - gert-tui has NO custom engine — wires gert's stdlib engine with `TUIPromptProvider`
 - If a feature is missing from gert's interfaces, we flag it as "gert needs to grow" — not as a gert-tui addition
@@ -70,7 +70,7 @@ Key decisions (bootstrapped 2026-04-28):
 **Next steps:**
 - Roy implements TUI rendering (bubbletea app, 3-panel layout, modal prompts)
 - Roy implements `TUIPromptProvider` binding to gert's `input.PromptProvider`
-- Deckard drafts example runbooks using gert v2 format (embed via `go:embed`)
+- Deckard drafts example runbooks using gert format (embed via `go:embed`)
 - Monitor for real interface gaps during implementation — if found, propose gert enhancement first
 
 ## 2026-04-29: Session Complete — Spec Finalized, Blockers Identified

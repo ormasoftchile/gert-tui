@@ -1,4 +1,4 @@
-apiVersion: v2
+apiVersion: runbook/v1
 id: network-health-check
 name: Network Health Check
 description: Basic network connectivity diagnostic

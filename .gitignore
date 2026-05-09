@@ -5,3 +5,4 @@ tui-tests/node_modules/
 tui-tests/tui-traces/
 tui-tests/dist/
 tui-tests/
+tmp/

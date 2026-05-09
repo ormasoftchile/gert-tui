@@ -10,7 +10,7 @@ Key decisions (bootstrapped 2026-04-28):
 - bubbletea for TUI event loop
 - lipgloss for styling
 - go:embed for runbooks + scripts
-- YAML runbook format (same as gert v2)
+- YAML runbook format (same as gert)
 - Interactive prompts (choices + free-text) are v0
 - Branching via branch: key on prompt steps
 - include: splices sub-runbook steps inline
@@ -27,7 +27,7 @@ Key decisions (bootstrapped 2026-04-28):
 - `cmd/gert-tui/main.go` — entry point (scaffold only — full wiring blocked)
 - `runbooks/example.yaml` — 3-step network health check runbook
 
-**Gert v2 Interface Details:**
+**Gert Interface Details:**
 - `input.PromptProvider`: PromptChoice, PromptDecision, PromptForm (all take ctx, return typed responses)
 - `engine.RunHandle`: Next(ctx) (*StepResult, error), State() RunState, Events() <-chan Event
 - `engine.Event`: Kind (string), Payload (map[string]any) — key event kinds:
@@ -62,7 +62,7 @@ Key decisions (bootstrapped 2026-04-28):
 - TUIPromptProvider correctly implements `input.PromptProvider` interface
 - TUIApp correctly implements `tea.Model` interface
 - Catppuccin Mocha styles defined for all UI elements
-- Example runbook follows gert v2 schema (apiVersion: v2, flow array, step types)
+- Example runbook follows gert schema (apiVersion: v2, flow array, step types)
 
 **Next Steps (Blocked):**
 - `cmd/gert-tui` tests: PASS ✓
@@ -123,7 +123,7 @@ Integration complete. gert-tui is now a functioning, buildable binary with full 
    - Certificate validation choice
    - Certificate details collector (subject, issuer, expiry, errors)
 
-**Gert v2 Schema Used:**
+**Gert Schema Used:**
 - `type: cli` with `run:` field for shell commands
 - `type: choice` with `prompt:`, `variable:`, `options:` array (label/value/hint)
 - `type: branch` with `branches:` array, each arm has `condition:` (expression), `label:`, `steps:`
@@ -188,7 +188,7 @@ Integration complete. gert-tui is now a functioning, buildable binary with full 
 - ✅ branch step with conditional expressions
 - ✅ include: sub-runbook composition (static include, inline execution)
 
-**Key Finding:** gert v2 schema is feature-complete. Zero workarounds needed for v0 diagnostics. Runbooks run identically in gert CLI and gert-tui.
+**Key Finding:** gert schema is feature-complete. Zero workarounds needed for v0 diagnostics. Runbooks run identically in gert CLI and gert-tui.
 
 **Cross-Agent Coordination:**
 - Pris added 14 tests verifying runbook schema, asset embedding, and distribution integrity (24/24 PASS)
@@ -298,14 +298,14 @@ Branch conditions in `net-diag.yaml` used `vars.all_passed == 'dns_fail'` syntax
 - `cd /Volumes/Projects/gert-tui && go test ./... -count=1` ✓ (2 packages)
 
 **Key Learning:**
-Expression conditions in gert v2 runbooks should use direct variable names (`all_passed == 'value'`), not qualified syntax (`vars.all_passed == 'value'`). The evaluator now supports both for backward compatibility, but the canonical form is direct access.
+Expression conditions in gert runbooks should use direct variable names (`all_passed == 'value'`), not qualified syntax (`vars.all_passed == 'value'`). The evaluator now supports both for backward compatibility, but the canonical form is direct access.
 
 ## 2026-04-30: Session Layer — Phase 1 of TUI Redesign
 
 **Date:** 2026-04-30
 **Task:** Implement `internal/session/` package to decouple engine event loop from bubbletea
 
-**Architecture:** The session layer sits between the gert v2 engine and bubbletea, bridging asynchronous engine events and prompts into typed tea.Msg values.
+**Architecture:** The session layer sits between the gert engine and bubbletea, bridging asynchronous engine events and prompts into typed tea.Msg values.
 
 **Files Created:**
 
@@ -620,7 +620,7 @@ Phase 4 complete. Spinner animation working, step metadata flowing from engine t
 **Date:** 2026-04-30
 **Task:** Build E2E test harness in `internal/e2e/` for Pris to write test scenarios
 
-**Architecture:** Full-stack E2E test runner that drives a real gert v2 engine + LiveSession + TUIApp with scripted auto-answering.
+**Architecture:** Full-stack E2E test runner that drives a real gert engine + LiveSession + TUIApp with scripted auto-answering.
 
 **Files Created/Modified:**
 
@@ -661,7 +661,7 @@ Phase 4 complete. Spinner animation working, step metadata flowing from engine t
 
 **Design Rationale:**
 
-1. **Real engine, not mocks**: Pris can write tests against actual gert v2 engine behavior, catching integration bugs
+1. **Real engine, not mocks**: Pris can write tests against actual gert engine behavior, catching integration bugs
 2. **Scriptable answers**: Pre-queue responses via fluent API (`AnswerChoice("dns_fail")`)
 3. **Full TUI stack**: Tests exercise `LiveSession`, `PromptBridge`, `TUIApp.Update()`, all interaction models
 4. **Timeout safety**: 30s default timeout prevents hung tests; customizable via `WithTimeout()`

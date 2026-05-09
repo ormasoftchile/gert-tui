@@ -2,7 +2,7 @@
 
 ## Project Context
 - **Repo:** ormasoftchile/gert-tui
-- **Description:** Standalone TUI diagnostic runner — distributable single binary packing the gert v2 engine, runbooks, and tools via go:embed.
+- **Description:** Standalone TUI diagnostic runner — distributable single binary packing the gert engine, runbooks, and tools via go:embed.
 - **Stack:** Go, bubbletea, lipgloss, go:embed, YAML runbooks
 - **User:** Cristian
 

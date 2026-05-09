@@ -58,7 +58,7 @@ What is explicitly OUT of scope for v0:
          │ uses as library
          ▼
 ┌─────────────────────────────────────────────┐
-│                   gert v2                    │
+│                   gert                    │
 │  pkg/parser   pkg/planner   pkg/engine      │
 │  pkg/input    pkg/schema    pkg/trace       │
 │  pkg/tool     pkg/platform  pkg/governance  │
@@ -232,7 +232,7 @@ Flags:
 
 ## §6 Runbook Suitability
 
-gert-tui runs ANY gert v2 runbook. The question is which runbooks make good TUI use cases:
+gert-tui runs ANY gert runbook. The question is which runbooks make good TUI use cases:
 
 ✅ Good fits:
 - Multi-step network diagnostics with choice prompts
@@ -254,7 +254,7 @@ gert-tui runs ANY gert v2 runbook. The question is which runbooks make good TUI 
 | RunHandle.Next() driving loop | ✅ | Engine integration |
 | Events() channel rendering | ✅ | Step status updates |
 | go:embed runbook packaging | ✅ | Distribution model |
-| gert v2 runbook format | ✅ | Unchanged — no custom format |
+| gert runbook format | ✅ | Unchanged — no custom format |
 | dry-run mode | ✅ | Via gert RunModeDryRun |
 | Kit YAML support | ✅ | Via gert's existing kit handling |
 | Real-time step output streaming | ⚠️ | Limited (see §3.5 Gap 1) |
