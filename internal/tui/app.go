@@ -1,83 +1,94 @@
 package tui
 
 import (
-"fmt"
-"sort"
-"strings"
-"time"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
 
-tea "github.com/charmbracelet/bubbletea"
-"github.com/charmbracelet/lipgloss"
-"github.com/ormasoftchile/gert-tui/internal/interaction"
-"github.com/ormasoftchile/gert-tui/internal/session"
-"github.com/ormasoftchile/gert/pkg/engine"
-"github.com/ormasoftchile/gert/pkg/preview/graphdoc"
-"github.com/ormasoftchile/gert/pkg/preview/runstate"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/ormasoftchile/gert-tui/internal/interaction"
+	"github.com/ormasoftchile/gert-tui/internal/session"
+	"github.com/ormasoftchile/gert/pkg/engine"
+	"github.com/ormasoftchile/gert/pkg/preview/graphdoc"
+	"github.com/ormasoftchile/gert/pkg/preview/runstate"
 )
 
 // TUIApp is the main bubbletea Model for the 3-panel TUI.
 type TUIApp struct {
-// Layout
-width  int
-height int
+	// Layout
+	width  int
+	height int
 
-// Identity
-runbookName string
+	// Identity
+	runbookName string
 
-// Session — the engine adapter
-sess session.Session
+	// Session — the engine adapter
+	sess session.Session
 
-// RunGraph — surface-agnostic step graph (backing store for harness accessors)
-graph *session.RunGraph
+	// RunGraph — surface-agnostic step graph (backing store for harness accessors)
+	graph *session.RunGraph
 
-// Step tracking
-steps []StepView
+	// Step tracking
+	steps []StepView
 
-// Output
-output []string
+	// Output
+	output []string
 
-// stepOutputs stores the accumulated stdout per step ID.
-// Used to pre-populate collector form fields that reference a prior CLI step.
-stepOutputs map[string]string
+	// stepOutputs stores the accumulated stdout per step ID.
+	// Used to pre-populate collector form fields that reference a prior CLI step.
+	stepOutputs map[string]string
 
-// Active interaction (nil when idle)
-activeInteraction tea.Model
+	// Active interaction (nil when idle)
+	activeInteraction    tea.Model
+	reviewingInteraction bool
 
-// Spinner
-spinnerFrame int  // 0-9 cycling through spinner chars
-spinning     bool // true when a step is running
+	// outputScroll is the number of wrapped lines to view above the output tail.
+	outputScroll int
 
-// Status
-status         string // "running" | "completed" | "failed"
-err            string
-lastFormPrompt string // prompt text of the most recent FormRequestMsg
+	// Spinner
+	spinnerFrame int  // 0-9 cycling through spinner chars
+	spinning     bool // true when a step is running
 
-// focusedStepIdx is the index into m.graph.Nodes() of the currently focused step.
-// -1 means no step is focused (show aggregate output).
-focusedStepIdx int
+	// Status
+	status         string // "running" | "completed" | "failed"
+	err            string
+	lastFormPrompt string // prompt text of the most recent FormRequestMsg
 
-// activeIteration tracks, per iterate step ID, the 1-based index of the
-// iteration currently running. Updated on iterate/iteration_started and
-// cleared on the matching iterate/iteration_completed (with the trailing
-// value retained so late events from that iteration land on the right row).
-activeIteration map[string]iterationState
+	// warnings accumulates nonfatal, coded advisories (e.g. ENUM-W001)
+	// surfaced via session.WarningMsg (F-5, barbara-client-enum-parity-
+	// gate-review.md B-5/CE-W-01): AR-ENUM-12 makes these non-fatal, so
+	// they never set m.status or m.err -- they render alongside the
+	// normal status bar without blocking the run.
+	warnings []session.WarningMsg
 
-// Preview mode: cycles through previewModeOff, previewModeAscii,
-// previewModeProse using 'p'. Off shows step output (or the metadata
-// detail card); ascii shows the structural tree; prose shows the
-// rendered Markdown narrative.
-previewMode previewModeKind
-// previewDoc is the cached graph document (parsed once on first toggle).
-previewDoc *graphdoc.Document
-// previewErr is set if the document failed to build, so the pane can
-// show the error inline instead of crashing.
-previewErr error
-// runState mirrors session events into runstate.State so preview mode
-// can show live status overlays via asciigraph.RenderWithState.
-runState *runstate.State
-// runbookPath is the absolute path to the runbook file, used to build
-// the preview document on demand. Empty disables preview mode.
-runbookPath string
+	// focusedStepIdx is the index into m.graph.Nodes() of the currently focused step.
+	// -1 means no step is focused (show aggregate output).
+	focusedStepIdx int
+
+	// activeIteration tracks, per iterate step ID, the 1-based index of the
+	// iteration currently running. Updated on iterate/iteration_started and
+	// cleared on the matching iterate/iteration_completed (with the trailing
+	// value retained so late events from that iteration land on the right row).
+	activeIteration map[string]iterationState
+
+	// Preview mode: cycles through previewModeOff, previewModeAscii,
+	// previewModeProse using 'p'. Off shows step output (or the metadata
+	// detail card); ascii shows the structural tree; prose shows the
+	// rendered Markdown narrative.
+	previewMode previewModeKind
+	// previewDoc is the cached graph document (parsed once on first toggle).
+	previewDoc *graphdoc.Document
+	// previewErr is set if the document failed to build, so the pane can
+	// show the error inline instead of crashing.
+	previewErr error
+	// runState mirrors session events into runstate.State so preview mode
+	// can show live status overlays via asciigraph.RenderWithState.
+	runState *runstate.State
+	// runbookPath is the absolute path to the runbook file, used to build
+	// the preview document on demand. Empty disables preview mode.
+	runbookPath string
 }
 
 // iterationState records the metadata of an in-flight iterate iteration so
@@ -136,21 +147,21 @@ type spinTickMsg struct{}
 
 // NewTUIApp creates a new TUI application model.
 func NewTUIApp(sess session.Session, runbookName string) *TUIApp {
-return &TUIApp{
-sess:              sess,
-runbookName:       runbookName,
-graph:             session.NewRunGraph(),
-steps:             []StepView{},
-output:            []string{},
-stepOutputs:       make(map[string]string),
-activeInteraction: nil,
-status:            "running",
-width:             80,
-height:            24,
-focusedStepIdx:    -1,
-activeIteration:   make(map[string]iterationState),
-runState:          runstate.New(),
-}
+	return &TUIApp{
+		sess:              sess,
+		runbookName:       runbookName,
+		graph:             session.NewRunGraph(),
+		steps:             []StepView{},
+		output:            []string{},
+		stepOutputs:       make(map[string]string),
+		activeInteraction: nil,
+		status:            "running",
+		width:             80,
+		height:            24,
+		focusedStepIdx:    -1,
+		activeIteration:   make(map[string]iterationState),
+		runState:          runstate.New(),
+	}
 }
 
 // NewTUIAppWithRunbookPath constructs a TUIApp like NewTUIApp but also
@@ -164,383 +175,398 @@ func NewTUIAppWithRunbookPath(sess session.Session, runbookName, runbookPath str
 
 // Init implements tea.Model.
 func (m *TUIApp) Init() tea.Cmd {
-return waitForSessionMsg(m.sess.Msgs())
+	return waitForSessionMsg(m.sess.Msgs())
 }
 
 // waitForSessionMsg returns a Cmd that blocks on the session channel.
 func waitForSessionMsg(ch <-chan tea.Msg) tea.Cmd {
-return func() tea.Msg {
-return <-ch
-}
+	return func() tea.Msg {
+		return <-ch
+	}
 }
 
 // spinTick returns a Cmd that triggers a spinner animation frame after 100ms
 func spinTick() tea.Cmd {
-return tea.Tick(100*time.Millisecond, func(time.Time) tea.Msg {
-return spinTickMsg{}
-})
+	return tea.Tick(100*time.Millisecond, func(time.Time) tea.Msg {
+		return spinTickMsg{}
+	})
 }
 
 // Update implements tea.Model.
 func (m *TUIApp) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-switch msg := msg.(type) {
-case tea.WindowSizeMsg:
-m.width = msg.Width
-m.height = msg.Height
-return m, nil
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width = msg.Width
+		m.height = msg.Height
+		return m, nil
 
-case tea.KeyMsg:
-// Ctrl+C always quits, even during active interactions.
-if msg.Type == tea.KeyCtrlC {
-return m, tea.Quit
-}
-// q quits only when no interaction is active.
-if m.activeInteraction == nil {
-if msg.Type == tea.KeyRunes && string(msg.Runes) == "q" {
-return m, tea.Quit
-}
-// 'p' cycles preview mode (output → asciigraph → prose → output)
-// in the right pane. Only enabled when we have a runbook path.
-if msg.Type == tea.KeyRunes && string(msg.Runes) == "p" && m.runbookPath != "" {
-	switch m.previewMode {
-	case previewModeOff:
-		m.previewMode = previewModeAscii
-	case previewModeAscii:
-		m.previewMode = previewModeProse
-	default:
-		m.previewMode = previewModeOff
-	}
-	if m.previewMode != previewModeOff {
-		m.ensurePreviewDoc()
-	}
-	return m, nil
-}
-}
-		// Step focus navigation — only when run is completed and no interaction is active.
-		if m.status == "completed" && m.activeInteraction == nil {
-			// Navigate over the *displayed* rows so the visible cursor and
-			// keyboard movement stay in lockstep. Skip rows that don't map
-			// to a real m.steps entry (synthetic include rows whose include
-			// was never emitted, iteration headers).
-			rows := m.buildStepRows()
-			nav := make([]int, 0, len(rows))
-			for _, r := range rows {
-				if r.focusIdx < 0 {
-					continue
-				}
-				if r.step.Kind == "__iteration_header__" {
-					continue
-				}
-				nav = append(nav, r.focusIdx)
+	case tea.KeyMsg:
+		// Ctrl+C always quits, even during active interactions.
+		if msg.Type == tea.KeyCtrlC {
+			return m, tea.Quit
+		}
+		if m.activeInteraction != nil && !m.reviewingInteraction && msg.Type == tea.KeyEsc {
+			m.enterInteractionReview()
+			return m, nil
+		}
+		if m.activeInteraction != nil && m.reviewingInteraction {
+			switch msg.Type {
+			case tea.KeyEsc, tea.KeyEnter:
+				m.reviewingInteraction = false
+				m.outputScroll = 0
+			case tea.KeyUp:
+				m.navigateStep(-1)
+			case tea.KeyDown:
+				m.navigateStep(1)
+			case tea.KeyPgUp:
+				m.scrollOutput(1)
+			case tea.KeyPgDown:
+				m.scrollOutput(-1)
 			}
-			n := len(nav)
-			if n > 0 {
-				findPos := func() int {
-					for i, idx := range nav {
-						if idx == m.focusedStepIdx {
-							return i
-						}
-					}
-					return -1
+			return m, nil
+		}
+		// q quits only when no interaction is active.
+		if m.activeInteraction == nil {
+			if msg.Type == tea.KeyRunes && string(msg.Runes) == "q" {
+				return m, tea.Quit
+			}
+			// 'p' cycles preview mode (output → asciigraph → prose → output)
+			// in the right pane. Only enabled when we have a runbook path.
+			if msg.Type == tea.KeyRunes && string(msg.Runes) == "p" && m.runbookPath != "" {
+				switch m.previewMode {
+				case previewModeOff:
+					m.previewMode = previewModeAscii
+				case previewModeAscii:
+					m.previewMode = previewModeProse
+				default:
+					m.previewMode = previewModeOff
 				}
-				switch {
-				case msg.Type == tea.KeyUp || (msg.Type == tea.KeyRunes && string(msg.Runes) == "k"):
-					pos := findPos()
-					if pos <= 0 {
-						pos = n - 1
-					} else {
-						pos--
-					}
-					m.focusedStepIdx = nav[pos]
-					m.graph.Focus(m.steps[m.focusedStepIdx].ID)
-					return m, nil
-				case msg.Type == tea.KeyDown || (msg.Type == tea.KeyRunes && string(msg.Runes) == "j"):
-					pos := findPos()
-					if pos < 0 || pos >= n-1 {
-						pos = 0
-					} else {
-						pos++
-					}
-					m.focusedStepIdx = nav[pos]
-					m.graph.Focus(m.steps[m.focusedStepIdx].ID)
-					return m, nil
-				case msg.Type == tea.KeyEsc:
-					m.focusedStepIdx = -1
-					m.graph.Unfocus()
-					return m, nil
+				if m.previewMode != previewModeOff {
+					m.ensurePreviewDoc()
 				}
+				return m, nil
+			}
+			if msg.Type == tea.KeyPgUp {
+				m.scrollOutput(1)
+				return m, nil
+			}
+			if msg.Type == tea.KeyPgDown {
+				m.scrollOutput(-1)
+				return m, nil
 			}
 		}
-// Delegate to active interaction
-if m.activeInteraction != nil {
-next, cmd := m.activeInteraction.Update(msg)
-m.activeInteraction = next
-return m, cmd
-}
-return m, nil
+		// Step focus navigation — only when run is completed and no interaction is active.
+		if m.status == "completed" && m.activeInteraction == nil {
+			switch {
+			case msg.Type == tea.KeyUp || (msg.Type == tea.KeyRunes && string(msg.Runes) == "k"):
+				m.navigateStep(-1)
+				return m, nil
+			case msg.Type == tea.KeyDown || (msg.Type == tea.KeyRunes && string(msg.Runes) == "j"):
+				m.navigateStep(1)
+				return m, nil
+			case msg.Type == tea.KeyEsc:
+				m.focusedStepIdx = -1
+				m.graph.Unfocus()
+				m.outputScroll = 0
+				return m, nil
+			}
+		}
+		// Delegate to active interaction
+		if m.activeInteraction != nil {
+			next, cmd := m.activeInteraction.Update(msg)
+			m.activeInteraction = next
+			return m, cmd
+		}
+		return m, nil
 
-// --- session messages ---
-case session.StepStartedMsg:
-title := msg.Title
-if title == "" {
-title = msg.StepID
-}
-m.addOrUpdateStep(msg, title, "running")
-m.runState.Apply(engine.Event{Kind: "step/started", Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Payload: map[string]any{"step_id": msg.StepID}})
-if m.graph.Node(msg.StepID) == nil {
-m.graph.AddNode(session.RunNode{
-ID:     msg.StepID,
-Name:   title,
-Kind:   session.NodeKind(msg.Type),
-Status: session.NodeStatusRunning,
-Depth:  0,
-})
-} else {
-m.graph.Apply(session.NodeEvent{NodeID: msg.StepID, Status: session.NodeStatusRunning})
-}
-m.spinning = true
-return m, tea.Batch(waitForSessionMsg(m.sess.Msgs()), spinTick())
+	// --- session messages ---
+	case session.StepStartedMsg:
+		title := msg.Title
+		if title == "" {
+			title = msg.StepID
+		}
+		m.addOrUpdateStep(msg, title, "running")
+		m.runState.Apply(engine.Event{Kind: "step/started", Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Payload: map[string]any{"step_id": msg.StepID}})
+		if m.graph.Node(msg.StepID) == nil {
+			m.graph.AddNode(session.RunNode{
+				ID:     msg.StepID,
+				Name:   title,
+				Kind:   session.NodeKind(msg.Type),
+				Status: session.NodeStatusRunning,
+				Depth:  0,
+			})
+		} else {
+			m.graph.Apply(session.NodeEvent{NodeID: msg.StepID, Status: session.NodeStatusRunning})
+		}
+		m.spinning = true
+		return m, tea.Batch(waitForSessionMsg(m.sess.Msgs()), spinTick())
 
-case session.StepOutputMsg:
-lines := strings.Split(msg.Text, "\n")
-if len(lines) > 0 && lines[len(lines)-1] == "" {
-lines = lines[:len(lines)-1]
-}
-m.output = append(m.output, lines...)
-m.stepOutputs[msg.StepID] += msg.Text
-m.graph.Apply(session.NodeEvent{NodeID: msg.StepID, Output: msg.Text})
-return m, waitForSessionMsg(m.sess.Msgs())
+	case session.StepOutputMsg:
+		lines := strings.Split(msg.Text, "\n")
+		if len(lines) > 0 && lines[len(lines)-1] == "" {
+			lines = lines[:len(lines)-1]
+		}
+		m.output = append(m.output, lines...)
+		m.stepOutputs[msg.StepID] += msg.Text
+		m.graph.Apply(session.NodeEvent{NodeID: msg.StepID, Output: msg.Text})
+		return m, waitForSessionMsg(m.sess.Msgs())
 
-case session.StepCompletedMsg:
-m.setStepStatus(msg.StepID, "completed")
-m.runState.Apply(engine.Event{Kind: "step/completed", Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Payload: map[string]any{"step_id": msg.StepID}})
-m.graph.Apply(session.NodeEvent{NodeID: msg.StepID, Status: session.NodeStatusCompleted})
-m.spinning = false
-return m, waitForSessionMsg(m.sess.Msgs())
+	case session.StepCompletedMsg:
+		m.setStepStatus(msg.StepID, "completed")
+		m.runState.Apply(engine.Event{Kind: "step/completed", Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Payload: map[string]any{"step_id": msg.StepID}})
+		m.graph.Apply(session.NodeEvent{NodeID: msg.StepID, Status: session.NodeStatusCompleted})
+		m.spinning = false
+		return m, waitForSessionMsg(m.sess.Msgs())
 
-case session.StepFailedMsg:
-m.setStepStatus(msg.StepID, "failed")
-m.runState.Apply(engine.Event{Kind: "step/failed", Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Payload: map[string]any{"step_id": msg.StepID, "error": msg.Reason}})
-m.graph.Apply(session.NodeEvent{NodeID: msg.StepID, Status: session.NodeStatusFailed})
-m.spinning = false
-if msg.Reason != "" {
-m.output = append(m.output, "✗ "+msg.Reason)
-}
-return m, waitForSessionMsg(m.sess.Msgs())
+	case session.StepFailedMsg:
+		m.setStepStatus(msg.StepID, "failed")
+		m.runState.Apply(engine.Event{Kind: "step/failed", Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Payload: map[string]any{"step_id": msg.StepID, "error": msg.Reason}})
+		m.graph.Apply(session.NodeEvent{NodeID: msg.StepID, Status: session.NodeStatusFailed})
+		m.spinning = false
+		if msg.Reason != "" {
+			m.output = append(m.output, "✗ "+msg.Reason)
+		}
+		return m, waitForSessionMsg(m.sess.Msgs())
 
-case session.StepSkippedMsg:
-m.setStepStatus(msg.StepID, "skipped")
-m.runState.Apply(engine.Event{Kind: "step/skipped", Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Payload: map[string]any{"step_id": msg.StepID}})
-m.graph.Apply(session.NodeEvent{NodeID: msg.StepID, Status: session.NodeStatusSkipped})
-m.spinning = false
-return m, waitForSessionMsg(m.sess.Msgs())
+	case session.StepSkippedMsg:
+		m.setStepStatus(msg.StepID, "skipped")
+		m.runState.Apply(engine.Event{Kind: "step/skipped", Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Payload: map[string]any{"step_id": msg.StepID}})
+		m.graph.Apply(session.NodeEvent{NodeID: msg.StepID, Status: session.NodeStatusSkipped})
+		m.spinning = false
+		return m, waitForSessionMsg(m.sess.Msgs())
 
-case session.IterationStartedMsg:
-state := iterationState{
-Index: msg.Index,
-Total: msg.Total,
-As:    msg.As,
-Value: fmt.Sprint(msg.Value),
-}
-m.activeIteration[msg.StepID] = state
-m.addIterationHeader(msg.StepID, state)
-return m, waitForSessionMsg(m.sess.Msgs())
+	case session.IterationStartedMsg:
+		state := iterationState{
+			Index: msg.Index,
+			Total: msg.Total,
+			As:    msg.As,
+			Value: fmt.Sprint(msg.Value),
+		}
+		m.activeIteration[msg.StepID] = state
+		m.addIterationHeader(msg.StepID, state)
+		return m, waitForSessionMsg(m.sess.Msgs())
 
-case session.IterationCompletedMsg:
-delete(m.activeIteration, msg.StepID)
-return m, waitForSessionMsg(m.sess.Msgs())
+	case session.IterationCompletedMsg:
+		delete(m.activeIteration, msg.StepID)
+		return m, waitForSessionMsg(m.sess.Msgs())
 
-case session.RunCompletedMsg:
-m.status = "completed"
-m.spinning = false
-return m, nil
+	case session.RunCompletedMsg:
+		m.status = "completed"
+		m.spinning = false
+		return m, nil
 
-case session.RunFailedMsg:
-m.status = "failed"
-m.err = msg.Reason
-m.spinning = false
-return m, nil
+	case session.RunFailedMsg:
+		m.status = "failed"
+		m.err = msg.Reason
+		m.spinning = false
+		return m, nil
 
-// --- interaction requests ---
-case session.ChoiceRequestMsg:
-m.activeInteraction = interaction.NewChoiceModel(msg)
-return m, waitForSessionMsg(m.sess.Msgs())
+	case session.WarningMsg:
+		// Nonfatal (AR-ENUM-12): append and keep waiting for the next
+		// message. Never touches m.status/m.err -- CE-W-01 requires the
+		// run to proceed, not fail, when a warning is emitted.
+		m.warnings = append(m.warnings, msg)
+		return m, waitForSessionMsg(m.sess.Msgs())
+
+	// --- interaction requests ---
+	case session.ChoiceRequestMsg:
+		m.reviewingInteraction = false
+		m.outputScroll = 0
+		m.activeInteraction = interaction.NewChoiceModel(msg)
+		return m, waitForSessionMsg(m.sess.Msgs())
 
 	case session.DecisionRequestMsg:
+		m.reviewingInteraction = false
+		m.outputScroll = 0
 		m.activeInteraction = interaction.NewDecisionModel(msg)
 		return m, waitForSessionMsg(m.sess.Msgs())
 
-case session.FormRequestMsg:
-m.lastFormPrompt = msg.Prompt
-// Build initial values from any FromStep annotations.
-initialValues := make(map[string]string)
-for _, field := range msg.Fields {
-if field.InitialValue != "" {
-initialValues[field.Name] = field.InitialValue
-} else if field.FromStep != "" {
-if out, ok := m.stepOutputs[field.FromStep]; ok {
-initialValues[field.Name] = out
-}
-}
-}
-// Use MultiFieldFormModel when: multiple fields, any boolean field, or any select field.
-hasBooleanField := false
-hasSelectField := false
-for _, f := range msg.Fields {
-if f.Type == "boolean" {
-hasBooleanField = true
-}
-if f.Type == "select" {
-hasSelectField = true
-}
-}
-if len(msg.Fields) == 1 && !hasBooleanField && !hasSelectField {
-// PromptPanelStyle: Width(m.width-2) outer, -2 rounded border, -4 Padding(0,2) → inner = m.width-8.
-m.activeInteraction = interaction.NewSingleFieldModel(msg).WithWidth(m.width - 8)
-} else {
-m.activeInteraction = interaction.NewMultiFieldFormModelWithValues(msg, initialValues).WithWidth(m.width - 8)
-}
-return m, waitForSessionMsg(m.sess.Msgs())
+	case session.FormRequestMsg:
+		m.reviewingInteraction = false
+		m.outputScroll = 0
+		m.lastFormPrompt = msg.Prompt
+		// Build initial values from any FromStep annotations.
+		initialValues := make(map[string]string)
+		for _, field := range msg.Fields {
+			if field.InitialValue != "" {
+				initialValues[field.Name] = field.InitialValue
+			} else if field.FromStep != "" {
+				if out, ok := m.stepOutputs[field.FromStep]; ok {
+					initialValues[field.Name] = out
+				}
+			}
+		}
+		// Use MultiFieldFormModel when: multiple fields, any boolean field, or any select field.
+		hasBooleanField := false
+		hasSelectField := false
+		for _, f := range msg.Fields {
+			if f.Type == "boolean" {
+				hasBooleanField = true
+			}
+			if f.Type == "select" {
+				hasSelectField = true
+			}
+		}
+		if len(msg.Fields) == 1 && !hasBooleanField && !hasSelectField {
+			// PromptPanelStyle: Width(m.width-2) outer, -2 rounded border, -4 Padding(0,2) → inner = m.width-8.
+			m.activeInteraction = interaction.NewSingleFieldModel(msg).WithWidth(m.width - 8)
+		} else {
+			m.activeInteraction = interaction.NewMultiFieldFormModelWithValues(msg, initialValues).WithWidth(m.width - 8)
+		}
+		return m, waitForSessionMsg(m.sess.Msgs())
 
-case interaction.AckRequestMsg:
-m.activeInteraction = interaction.NewAckModel(msg)
-return m, waitForSessionMsg(m.sess.Msgs())
+	case interaction.AckRequestMsg:
+		m.reviewingInteraction = false
+		m.outputScroll = 0
+		m.activeInteraction = interaction.NewAckModel(msg)
+		return m, waitForSessionMsg(m.sess.Msgs())
 
-// --- interaction completion ---
-case interaction.DoneMsg:
-m.sess.Respond(msg.Response)
-m.activeInteraction = nil
-return m, nil
+	// --- interaction completion ---
+	case interaction.DoneMsg:
+		m.sess.Respond(msg.Response)
+		m.activeInteraction = nil
+		m.reviewingInteraction = false
+		m.outputScroll = 0
+		return m, nil
 
-// --- spinner tick ---
-case spinTickMsg:
-m.spinnerFrame = (m.spinnerFrame + 1) % len(spinnerFrames)
-if m.spinning {
-return m, spinTick()
-}
-return m, nil
-}
+	// --- spinner tick ---
+	case spinTickMsg:
+		m.spinnerFrame = (m.spinnerFrame + 1) % len(spinnerFrames)
+		if m.spinning {
+			return m, spinTick()
+		}
+		return m, nil
+	}
 
-return m, nil
+	return m, nil
 }
 
 // View implements tea.Model.
 func (m *TUIApp) View() string {
-if m.width < 80 || m.height < 24 {
-return fmt.Sprintf("\nTerminal too small (%dx%d).\nResize to at least 80x24 to continue.\n", m.width, m.height)
-}
-if m.activeInteraction != nil {
-return m.renderLayoutWithPrompt()
-}
-return m.render3PanelLayout()
+	if m.width < 80 || m.height < 24 {
+		return fmt.Sprintf("\nTerminal too small (%dx%d).\nResize to at least 80x24 to continue.\n", m.width, m.height)
+	}
+	if m.activeInteraction != nil {
+		return m.renderLayoutWithPrompt()
+	}
+	return m.render3PanelLayout()
 }
 
 // render3PanelLayout renders the main 3-panel layout.
 func (m *TUIApp) render3PanelLayout() string {
-stepListWidth := m.width * 30 / 100
-outputWidth := m.width - stepListWidth - 1
-contentHeight := m.height - 2
+	stepListWidth := m.width * 30 / 100
+	outputWidth := m.width - stepListWidth - 1
+	contentHeight := m.height - 2
 
-// Left panel: step list
-stepList := m.renderStepList(stepListWidth, contentHeight)
+	// Left panel: step list
+	stepList := m.renderStepList(stepListWidth, contentHeight)
 
-// Right panel: output
-output := m.renderOutput(outputWidth, contentHeight)
+	// Right panel: output
+	output := m.renderOutput(outputWidth, contentHeight)
 
-// Combine panels
-topRow := lipgloss.JoinHorizontal(lipgloss.Top, stepList, output)
+	// Combine panels
+	topRow := lipgloss.JoinHorizontal(lipgloss.Top, stepList, output)
 
-// Bottom: status bar
-statusBar := m.renderStatusBar()
+	// Bottom: status bar
+	statusBar := m.renderStatusBar()
 
-return lipgloss.JoinVertical(lipgloss.Left, topRow, statusBar)
+	return lipgloss.JoinVertical(lipgloss.Left, topRow, statusBar)
 }
 
 // renderStepList renders the left panel with the step list.
 func (m *TUIApp) renderStepList(width, height int) string {
-// innerW is the usable content width inside the panel (subtract padding of 1 on each side).
-innerW := width - 2
-if innerW < 10 {
-innerW = 10
-}
+	// innerW is the usable content width inside the panel (subtract padding of 1 on each side).
+	innerW := width - 2
+	if innerW < 10 {
+		innerW = 10
+	}
 
-// Truncate a raw (unstyled) string to innerW runes, adding ellipsis if needed.
-truncate := func(s string) string {
-runes := []rune(s)
-if len(runes) <= innerW {
-return s
-}
-return string(runes[:innerW-1]) + "…"
-}
+	// Truncate a raw (unstyled) string to innerW runes, adding ellipsis if needed.
+	truncate := func(s string) string {
+		runes := []rune(s)
+		if len(runes) <= innerW {
+			return s
+		}
+		return string(runes[:innerW-1]) + "…"
+	}
 
-header := []string{
-StepRunningStyle.Render(truncate(fmt.Sprintf("Runbook: %s", m.runbookName))),
-"",
-}
+	header := []string{
+		StepRunningStyle.Render(truncate(fmt.Sprintf("Runbook: %s", m.runbookName))),
+		"",
+	}
 
-rows := m.buildStepRows()
-var stepLines []string
-for i, r := range rows {
-indent := strings.Repeat("  ", r.step.Depth)
+	rows := m.buildStepRows()
+	var stepLines []string
+	focusedRow := -1
+	for i, r := range rows {
+		indent := strings.Repeat("  ", r.step.Depth)
 
-// Iteration headers are rendered as a banner row, not a numbered step.
-if r.step.Kind == "__iteration_header__" {
-banner := fmt.Sprintf("%s── %s ──", indent, r.step.Name)
-stepLines = append(stepLines, lipgloss.NewStyle().Faint(true).Render(truncate(banner)))
-continue
-}
+		// Iteration headers are rendered as a banner row, not a numbered step.
+		if r.step.Kind == "__iteration_header__" {
+			banner := fmt.Sprintf("%s── %s ──", indent, r.step.Name)
+			stepLines = append(stepLines, lipgloss.NewStyle().Faint(true).Render(truncate(banner)))
+			continue
+		}
 
-var icon string
-if r.step.Status == "running" {
-icon = spinnerFrames[m.spinnerFrame]
-} else {
-icon = StepStatusIcon(r.step.Status)
-}
-style := StepStatusStyle(r.step.Status)
-label := r.step.Name
-// Add include alias annotation on synthetic include rows.
-if r.includeAlias != "" {
-label = fmt.Sprintf("%s  (include: %s)", label, r.includeAlias)
-}
-// Annotate branch arm bodies with the arm label (which arm fired).
-if r.step.ParentKind == "branch" && r.step.BranchLabel != "" {
-label = fmt.Sprintf("%s  (taken: %s)", label, r.step.BranchLabel)
-}
-// Annotate iterate steps with their loop variable + total iteration count
-// observed so far.
-if r.step.Kind == "iterate" {
-n, as := m.iterateBadgeFor(r.step.ID)
-if as != "" && n > 0 {
-label = fmt.Sprintf("%s  (iterate over %s, %d×)", label, as, n)
-}
-}
-rawLine := truncate(fmt.Sprintf("%s %s%s %s", icon, indent, r.address, label))
-line := style.Render(rawLine)
-// Highlight the focused step with bold+underline and a ▶ prefix.
-if m.focusedStepIdx >= 0 && r.focusIdx == m.focusedStepIdx {
-line = lipgloss.NewStyle().Bold(true).Underline(true).Render("▶ " + rawLine)
-}
-_ = i
-stepLines = append(stepLines, line)
-}
+		var icon string
+		if r.step.Status == "running" {
+			icon = spinnerFrames[m.spinnerFrame]
+		} else {
+			icon = StepStatusIcon(r.step.Status)
+		}
+		style := StepStatusStyle(r.step.Status)
+		label := r.step.Name
+		// Add include alias annotation on synthetic include rows.
+		if r.includeAlias != "" {
+			label = fmt.Sprintf("%s  (include: %s)", label, r.includeAlias)
+		}
+		// Annotate branch arm bodies with the arm label (which arm fired).
+		if r.step.ParentKind == "branch" && r.step.BranchLabel != "" {
+			label = fmt.Sprintf("%s  (taken: %s)", label, r.step.BranchLabel)
+		}
+		// Annotate iterate steps with their loop variable + total iteration count
+		// observed so far.
+		if r.step.Kind == "iterate" {
+			n, as := m.iterateBadgeFor(r.step.ID)
+			if as != "" && n > 0 {
+				label = fmt.Sprintf("%s  (iterate over %s, %d×)", label, as, n)
+			}
+		}
+		rawLine := truncate(fmt.Sprintf("%s %s%s %s", icon, indent, r.address, label))
+		line := style.Render(rawLine)
+		// Highlight the focused step with bold+underline and a ▶ prefix.
+		if m.focusedStepIdx >= 0 && r.focusIdx == m.focusedStepIdx {
+			line = lipgloss.NewStyle().Bold(true).Underline(true).Render("▶ " + rawLine)
+			focusedRow = len(stepLines)
+		}
+		_ = i
+		stepLines = append(stepLines, line)
+	}
 
-// Available rows for step lines: panel height minus header rows minus padding rows.
-// StepListStyle has no top/bottom border (only a right border), so no border rows.
-// Use height - len(header) - 2 as a conservative estimate (matches prior logic).
-maxStepLines := height - len(header) - 2
-if maxStepLines < 1 {
-maxStepLines = 1
-}
-// Scroll to keep the most-recently-added (active) step visible.
-if len(stepLines) > maxStepLines {
-stepLines = stepLines[len(stepLines)-maxStepLines:]
-}
+	// Available rows for step lines: panel height minus header rows minus padding rows.
+	// StepListStyle has no top/bottom border (only a right border), so no border rows.
+	// Use height - len(header) - 2 as a conservative estimate (matches prior logic).
+	maxStepLines := height - len(header) - 2
+	if maxStepLines < 1 {
+		maxStepLines = 1
+	}
+	// Scroll to keep the most-recently-added (active) step visible.
+	if len(stepLines) > maxStepLines {
+		start := len(stepLines) - maxStepLines
+		if focusedRow >= 0 && focusedRow < start {
+			start = focusedRow
+		}
+		if start+maxStepLines > len(stepLines) {
+			start = len(stepLines) - maxStepLines
+		}
+		stepLines = stepLines[start : start+maxStepLines]
+	}
 
-content := strings.Join(append(header, stepLines...), "\n")
-// Height() sets minimum height (for JoinHorizontal alignment).
-// MaxHeight() ensures we never exceed the allocated rows even if content
-// somehow wraps (safety net).
-return StepListStyle.Width(width).Height(height).MaxHeight(height).Render(content)
+	content := strings.Join(append(header, stepLines...), "\n")
+	// Height() sets minimum height (for JoinHorizontal alignment).
+	// MaxHeight() ensures we never exceed the allocated rows even if content
+	// somehow wraps (safety net).
+	return StepListStyle.Width(width).Height(height).MaxHeight(height).Render(content)
 }
 
 // renderOutput renders the right panel with step output.
@@ -548,24 +574,106 @@ return StepListStyle.Width(width).Height(height).MaxHeight(height).Render(conten
 // or all step outputs aggregated when unfocused.
 // Falls back to a detail card when a focused step has no output.
 func (m *TUIApp) renderOutput(width, height int) string {
-if m.previewMode != previewModeOff {
-	return m.renderPreviewPane(width, height)
-}
-raw := m.graph.FocusedOutput()
-if raw == "" {
-raw = m.stepDetailCard()
-}
-lines := strings.Split(raw, "\n")
+	if m.previewMode != previewModeOff {
+		return m.renderPreviewPane(width, height)
+	}
+	raw := m.graph.FocusedOutput()
+	if raw == "" {
+		raw = m.stepDetailCard()
+	}
+	lines := wrapOutputLines(raw, width-2)
+	maxStart := len(lines) - height
+	if maxStart < 0 {
+		maxStart = 0
+	}
+	if m.outputScroll > maxStart {
+		m.outputScroll = maxStart
+	}
+	startLine := maxStart - m.outputScroll
+	endLine := startLine + height
+	if endLine > len(lines) {
+		endLine = len(lines)
+	}
+	visibleLines := lines[startLine:endLine]
+	content := strings.Join(visibleLines, "\n")
 
-// Show last N lines that fit
-startLine := 0
-if len(lines) > height {
-startLine = len(lines) - height
+	return OutputPanelStyle.Width(width).Height(height).MaxHeight(height).Render(content)
 }
-visibleLines := lines[startLine:]
-content := strings.Join(visibleLines, "\n")
 
-return OutputPanelStyle.Width(width).Height(height).MaxHeight(height).Render(content)
+func wrapOutputLines(raw string, width int) []string {
+	if width < 1 {
+		width = 1
+	}
+	var wrapped []string
+	for _, line := range strings.Split(raw, "\n") {
+		runes := []rune(line)
+		if len(runes) == 0 {
+			wrapped = append(wrapped, "")
+			continue
+		}
+		for len(runes) > width {
+			wrapped = append(wrapped, string(runes[:width]))
+			runes = runes[width:]
+		}
+		wrapped = append(wrapped, string(runes))
+	}
+	return wrapped
+}
+
+func (m *TUIApp) scrollOutput(direction int) {
+	page := m.height - 4
+	if page < 1 {
+		page = 1
+	}
+	m.outputScroll += direction * page
+	if m.outputScroll < 0 {
+		m.outputScroll = 0
+	}
+}
+
+func (m *TUIApp) enterInteractionReview() {
+	m.reviewingInteraction = true
+	m.outputScroll = 0
+	for i := len(m.steps) - 1; i >= 0; i-- {
+		node := m.graph.Node(m.steps[i].ID)
+		if node != nil && node.Output != "" {
+			m.focusedStepIdx = i
+			m.graph.Focus(node.ID)
+			return
+		}
+	}
+}
+
+func (m *TUIApp) navigateStep(delta int) {
+	rows := m.buildStepRows()
+	nav := make([]int, 0, len(rows))
+	for _, row := range rows {
+		if row.focusIdx >= 0 && row.step.Kind != "__iteration_header__" {
+			nav = append(nav, row.focusIdx)
+		}
+	}
+	if len(nav) == 0 {
+		return
+	}
+	pos := -1
+	for i, idx := range nav {
+		if idx == m.focusedStepIdx {
+			pos = i
+			break
+		}
+	}
+	if pos < 0 {
+		if delta < 0 {
+			pos = len(nav) - 1
+		} else {
+			pos = 0
+		}
+	} else {
+		pos = (pos + delta + len(nav)) % len(nav)
+	}
+	m.focusedStepIdx = nav[pos]
+	m.graph.Focus(m.steps[m.focusedStepIdx].ID)
+	m.outputScroll = 0
 }
 
 // stepDetailCard returns metadata about the focused step when it has no output,
@@ -765,113 +873,136 @@ func (m *TUIApp) includeDetail(includeID string) string {
 
 // renderStatusBar renders the bottom status bar.
 func (m *TUIApp) renderStatusBar() string {
-stepCount := len(m.steps)
-currentStep := 0
-for i, step := range m.steps {
-if step.Status == "running" {
-currentStep = i + 1
-break
-}
-}
-if currentStep == 0 && stepCount > 0 {
-// No running step, count completed steps
-for i, step := range m.steps {
-if step.Status == "pending" {
-currentStep = i + 1
-break
-}
-}
-if currentStep == 0 {
-currentStep = stepCount
-}
-}
+	stepCount := len(m.steps)
+	currentStep := 0
+	for i, step := range m.steps {
+		if step.Status == "running" {
+			currentStep = i + 1
+			break
+		}
+	}
+	if currentStep == 0 && stepCount > 0 {
+		// No running step, count completed steps
+		for i, step := range m.steps {
+			if step.Status == "pending" {
+				currentStep = i + 1
+				break
+			}
+		}
+		if currentStep == 0 {
+			currentStep = stepCount
+		}
+	}
 
-line1 := fmt.Sprintf("  %s  │  Step %d of %d  │  Status: %s",
-strings.ToUpper(m.status),
-currentStep,
-stepCount,
-m.status)
+	line1 := fmt.Sprintf("  %s  │  Step %d of %d  │  Status: %s",
+		strings.ToUpper(m.status),
+		currentStep,
+		stepCount,
+		m.status)
 
-line2 := "  q: quit  │  ↑↓: scroll  │  p: preview  │  ?: help"
+	line2 := "  q: quit  │  PgUp/PgDn: output  │  p: preview  │  ?: help"
 
-if m.status == "completed" {
-if m.focusedStepIdx >= 0 {
-line2 = "  ✓ Run complete — ↑↓ navigate steps  │  p: preview  │  Esc: show all  │  q: quit"
-} else {
-line2 = "  ✓ Run complete — ↑↓ to navigate steps  │  p: preview  │  q: quit"
-}
-} else if m.status == "failed" {
-line2 = "  ✗ Run failed — press q to exit"
-}
+	if m.status == "completed" {
+		if m.focusedStepIdx >= 0 {
+			line2 = "  ✓ Run complete — ↑↓ steps  │  PgUp/PgDn: output  │  Esc: show all  │  q: quit"
+		} else {
+			line2 = "  ✓ Run complete — ↑↓ steps  │  PgUp/PgDn: output  │  p: preview  │  q: quit"
+		}
+	} else if m.status == "failed" {
+		line2 = "  ✗ Run failed — press q to exit"
+	}
 
-if m.err != "" {
-line1 = StepFailedStyle.Render(fmt.Sprintf("  ERROR: %s", m.err))
-}
+	if m.err != "" {
+		line1 = StepFailedStyle.Render(fmt.Sprintf("  ERROR: %s", m.err))
+	}
 
-return StatusBarStyle.Width(m.width).Render(line1 + "\n" + line2)
+	bar := StatusBarStyle.Width(m.width).Render(line1 + "\n" + line2)
+	if len(m.warnings) > 0 {
+		// Nonfatal advisories (CE-W-01): rendered alongside, never in
+		// place of, the normal status bar. Always carries the engine's
+		// own code verbatim -- never a client-invented one.
+		var wb strings.Builder
+		for _, w := range m.warnings {
+			code := w.Code
+			if code == "" {
+				code = "warning"
+			}
+			wb.WriteString(fmt.Sprintf("  ⚠ %s: %s\n", code, w.Message))
+		}
+		bar = WarningStyle.Width(m.width).Render(strings.TrimRight(wb.String(), "\n")) + "\n" + bar
+	}
+	return bar
 }
 
 // renderLayoutWithPrompt renders the layout with the inline prompt panel at the bottom.
 func (m *TUIApp) renderLayoutWithPrompt() string {
-// Measure the actual height needed for the interaction content:
-//   1 line: "─── Your input needed"
-//   1 line: blank separator
-//   N lines: the interaction's own View()
-//   2 lines: top + bottom border of PromptPanelStyle
-var promptH int
-if m.activeInteraction != nil {
-formView := m.activeInteraction.View()
-formLines := len(strings.Split(formView, "\n"))
-promptH = formLines + 4 // title + blank + borders
-}
-if promptH < 8 {
-promptH = 8
-}
-// Never take more than 70% of the terminal height (keep step list visible).
-maxPromptH := m.height * 70 / 100
-if maxPromptH < 8 {
-maxPromptH = 8
-}
-if promptH > maxPromptH {
-promptH = maxPromptH
-}
+	// Measure the actual height needed for the interaction content:
+	//   1 line: "─── Your input needed"
+	//   1 line: blank separator
+	//   N lines: the interaction's own View()
+	//   2 lines: top + bottom border of PromptPanelStyle
+	var promptH int
+	if m.reviewingInteraction {
+		promptH = 3
+	} else if m.activeInteraction != nil {
+		formView := m.activeInteraction.View()
+		formLines := len(strings.Split(formView, "\n"))
+		promptH = formLines + 4 // title + blank + borders
+	}
+	if !m.reviewingInteraction && promptH < 8 {
+		promptH = 8
+	}
+	// Never take more than 70% of the terminal height (keep step list visible).
+	maxPromptH := m.height * 70 / 100
+	if maxPromptH < 8 {
+		maxPromptH = 8
+	}
+	if promptH > maxPromptH {
+		promptH = maxPromptH
+	}
 
-contentH := m.height - promptH
-if contentH < 6 {
-contentH = 6
-promptH = m.height - contentH
-}
+	contentH := m.height - promptH
+	if contentH < 6 {
+		contentH = 6
+		promptH = m.height - contentH
+	}
 
-stepListW := m.width * 30 / 100
-outputW := m.width - stepListW - 1
+	stepListW := m.width * 30 / 100
+	outputW := m.width - stepListW - 1
 
-stepList := m.renderStepList(stepListW, contentH)
-output := m.renderOutput(outputW, contentH)
-topRow := lipgloss.JoinHorizontal(lipgloss.Top, stepList, output)
+	stepList := m.renderStepList(stepListW, contentH)
+	output := m.renderOutput(outputW, contentH)
+	topRow := lipgloss.JoinHorizontal(lipgloss.Top, stepList, output)
 
-promptPanel := m.renderPromptPanel(m.width, promptH)
+	promptPanel := m.renderPromptPanel(m.width, promptH)
 
-return lipgloss.JoinVertical(lipgloss.Left, topRow, promptPanel)
+	return lipgloss.JoinVertical(lipgloss.Left, topRow, promptPanel)
 }
 
 // renderPromptPanel renders the inline prompt panel that replaces the status bar.
 func (m *TUIApp) renderPromptPanel(width, height int) string {
-if m.activeInteraction == nil {
-return ""
-}
+	if m.activeInteraction == nil {
+		return ""
+	}
 
-var lines []string
-lines = append(lines, PromptSectionTitleStyle.Render("─── Your input needed"))
-lines = append(lines, "")
-lines = append(lines, m.activeInteraction.View())
+	var lines []string
+	title := "─── Your input needed  (Esc: review run output)"
+	if m.reviewingInteraction {
+		title = "─── Reviewing run output  (↑↓ steps, PgUp/PgDn output, Enter/Esc: return to form)"
+	}
+	lines = append(lines, PromptSectionTitleStyle.Render(title))
+	if !m.reviewingInteraction {
+		lines = append(lines, "")
+		lines = append(lines, m.activeInteraction.View())
+	}
 
-content := strings.Join(lines, "\n")
-// innerH = height - 2 for the rounded border (top + bottom)
-innerH := height - 2
-if innerH < 2 {
-innerH = 2
-}
-return PromptPanelStyle.Width(width - 2).Height(innerH).Render(content)
+	content := strings.Join(lines, "\n")
+	// innerH = height - 2 for the rounded border (top + bottom)
+	innerH := height - 2
+	if innerH < 2 {
+		innerH = 2
+	}
+	return PromptPanelStyle.Width(width - 2).Height(innerH).Render(content)
 }
 
 // Helper methods
@@ -880,12 +1011,12 @@ return PromptPanelStyle.Width(width - 2).Height(innerH).Render(content)
 // an active iterate iteration, the most recently added matching row (i.e. the
 // current iteration) is updated.
 func (m *TUIApp) setStepStatus(stepID, status string) {
-for i := len(m.steps) - 1; i >= 0; i-- {
-if m.steps[i].ID == stepID {
-m.steps[i].Status = status
-return
-}
-}
+	for i := len(m.steps) - 1; i >= 0; i-- {
+		if m.steps[i].ID == stepID {
+			m.steps[i].Status = status
+			return
+		}
+	}
 }
 
 // iterateBadgeFor counts how many iteration headers exist for the given
@@ -1013,12 +1144,12 @@ func (m *TUIApp) buildStepRows() []stepRow {
 			parentKey = ""
 		}
 		addNode(node{
-			key:        nodeKey(s.ID, s.IterationIndex),
-			parentKey:  parentKey,
-			parentKind: s.ParentKind,
-			arrivalIdx: i,
-			focusIdx:   i,
-			view:       s,
+			key:          nodeKey(s.ID, s.IterationIndex),
+			parentKey:    parentKey,
+			parentKind:   s.ParentKind,
+			arrivalIdx:   i,
+			focusIdx:     i,
+			view:         s,
 			includeAlias: s.IncludeAlias,
 		})
 	}

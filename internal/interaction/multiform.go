@@ -4,6 +4,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/ormasoftchile/gert-tui/internal/session"
+	"golang.org/x/text/unicode/norm"
 )
 
 // MultiFieldFormModel handles multi-field forms. All fields shown simultaneously.
@@ -40,12 +41,26 @@ func NewMultiFieldFormModelWithValues(msg session.FormRequestMsg, initialValues 
 	values := make(map[string]string)
 	selectIdxs := make(map[string]int)
 	for _, field := range msg.Fields {
-		if v, ok := initialValues[field.Name]; ok {
+		v, ok := initialValues[field.Name]
+		if !ok && field.InitialValue != "" {
+			// Falls back to a field-declared default (e.g. an enum input's
+			// plan-time-validated default rendered by internal/enumui) when
+			// the caller's initialValues map has nothing for this field.
+			v, ok = field.InitialValue, true
+		}
+		if ok {
 			values[field.Name] = v
 			if field.Type == "select" {
 				for i, opt := range field.Options {
-					if opt.Value == v {
+					// Preselect by NFC-normalised comparison, not raw bytes
+					// (AR-CE-5 rule 3 / CE-U-04): a member supplied from
+					// outside the file (e.g. a declared default sourced via
+					// a different encoding) must still match its declared
+					// option. Submission below still uses the option's own
+					// verbatim Value — this normalisation is comparison-only.
+					if nfcEqual(opt.Value, v) {
 						selectIdxs[field.Name] = i
+						values[field.Name] = opt.Value
 						break
 					}
 				}
@@ -53,8 +68,16 @@ func NewMultiFieldFormModelWithValues(msg session.FormRequestMsg, initialValues 
 		} else if field.Type == "boolean" {
 			values[field.Name] = "true"
 		} else if field.Type == "select" && len(field.Options) > 0 {
-			selectIdxs[field.Name] = 0
-			values[field.Name] = field.Options[0].Value
+			if field.NoAutoSelect {
+				// AR-CE-3 rule 5: no implicit selection. Leave unselected
+				// (sentinel -1) until the operator moves the cursor or a
+				// declared default (handled by the branch above) applies.
+				selectIdxs[field.Name] = -1
+				values[field.Name] = ""
+			} else {
+				selectIdxs[field.Name] = 0
+				values[field.Name] = field.Options[0].Value
+			}
 		} else {
 			values[field.Name] = ""
 		}
@@ -79,8 +102,27 @@ func NewMultiFormModel(stepID, prompt string, fields []session.FormField) MultiF
 		if field.Type == "boolean" {
 			values[field.Name] = "true"
 		} else if field.Type == "select" && len(field.Options) > 0 {
-			selectIdxs[field.Name] = 0
-			values[field.Name] = field.Options[0].Value
+			if field.InitialValue != "" {
+				idx := -1
+				for i, opt := range field.Options {
+					if nfcEqual(opt.Value, field.InitialValue) {
+						idx = i
+						break
+					}
+				}
+				if idx >= 0 {
+					selectIdxs[field.Name] = idx
+					values[field.Name] = field.Options[idx].Value
+					continue
+				}
+			}
+			if field.NoAutoSelect {
+				selectIdxs[field.Name] = -1
+				values[field.Name] = ""
+			} else {
+				selectIdxs[field.Name] = 0
+				values[field.Name] = field.Options[0].Value
+			}
 		} else {
 			values[field.Name] = ""
 		}
@@ -313,6 +355,21 @@ func (m MultiFieldFormModel) View() string {
 	s += lipgloss.NewStyle().Foreground(lipgloss.Color("#585b70")).Render("Tab: navigate fields • ↑↓: move/select • ←→/Space: toggle boolean • Enter: submit")
 
 	return s
+}
+
+// nfcEqual compares two strings by NFC-normalised codepoints, not raw bytes
+// (AR-CE-5 rule 3, barbara-client-enum-compatibility-ruling.md §5: "Preselec­
+// tion/echo matching MUST compare NFC-normalised codepoints, not raw bytes.
+// The TUI's exact opt.Value == v preselect (multiform.go:43-49) is the wrong
+// shape for enum data arriving from outside the file... and MUST be
+// normalised on the comparison path only."). This is comparison-only: the
+// value that gets submitted is always the option's own verbatim Value, never
+// a normalised copy (AR-CE-5 rule 2).
+func nfcEqual(a, b string) bool {
+	if a == b {
+		return true
+	}
+	return norm.NFC.String(a) == norm.NFC.String(b)
 }
 
 // renderSelectField renders a select field as a navigable list of options.

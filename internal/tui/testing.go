@@ -11,26 +11,26 @@ import (
 // IsImplemented returns true when the full TUI implementation is complete.
 // Tests will skip if this returns false.
 func IsImplemented() bool {
-// Roy has implemented the core TUI functionality
-return true
+	// Roy has implemented the core TUI functionality
+	return true
 }
 
 // WrapSessionMsg wraps any session.* message for Update() calls in tests.
 // This is a passthrough for the new architecture.
 func WrapSessionMsg(msg tea.Msg) tea.Msg {
-return msg
+	return msg
 }
 
 // WrapEvent is kept for backward compat but is now a no-op passthrough.
 // Tests should use session messages directly.
 func WrapEvent(msg tea.Msg) tea.Msg {
-return msg
+	return msg
 }
 
 // WrapPrompt is kept for backward compat but is now a no-op passthrough.
 // Tests should use session messages directly.
 func WrapPrompt(msg tea.Msg) tea.Msg {
-return msg
+	return msg
 }
 
 // Test helpers for TUIApp
@@ -38,17 +38,17 @@ func (m *TUIApp) Width() int  { return m.width }
 func (m *TUIApp) Height() int { return m.height }
 
 func (m *TUIApp) GetStepStatus(stepID string) string {
-node := m.graph.Node(stepID)
-if node == nil {
-return ""
-}
-return string(node.Status)
+	node := m.graph.Node(stepID)
+	if node == nil {
+		return ""
+	}
+	return string(node.Status)
 }
 
 func (m *TUIApp) GetStepOutput(stepID string) []string {
-// Output is stored globally, not per-step in Roy's implementation
-// Return the full output buffer
-return m.output
+	// Output is stored globally, not per-step in Roy's implementation
+	// Return the full output buffer
+	return m.output
 }
 
 func (m *TUIApp) GetRunStatus() string { return m.status }
@@ -60,48 +60,48 @@ func (m *TUIApp) IsSpinning() bool { return m.spinning }
 
 // HasPendingPrompt is kept for backward compat, maps to HasActiveInteraction.
 func (m *TUIApp) HasPendingPrompt() bool {
-return m.activeInteraction != nil
+	return m.activeInteraction != nil
 }
 
 // HasActiveInteraction returns true when an interaction is pending.
 func (m *TUIApp) HasActiveInteraction() bool {
-return m.activeInteraction != nil
+	return m.activeInteraction != nil
 }
 
 // GetActiveInteractionKind returns the type name of the active interaction.
 // This inspects the type of the interaction model to determine the kind.
 func (m *TUIApp) GetActiveInteractionKind() string {
-if m.activeInteraction == nil {
-return ""
-}
-// Type switch to identify the interaction model
-switch m.activeInteraction.(type) {
-case interaction.ChoiceModel:
-return "choice"
-case interaction.MultiFieldFormModel:
-return "form"
-case interaction.SingleFieldModel:
-return "form"
-case interaction.AckModel:
-return "ack"
-default:
-return "unknown"
-}
+	if m.activeInteraction == nil {
+		return ""
+	}
+	// Type switch to identify the interaction model
+	switch m.activeInteraction.(type) {
+	case interaction.ChoiceModel:
+		return "choice"
+	case interaction.MultiFieldFormModel:
+		return "form"
+	case interaction.SingleFieldModel:
+		return "form"
+	case interaction.AckModel:
+		return "ack"
+	default:
+		return "unknown"
+	}
 }
 
 // GetSteps returns all step views (for E2E assertions)
 func (m *TUIApp) GetSteps() []StepView {
-nodes := m.graph.Nodes()
-views := make([]StepView, len(nodes))
-for i, n := range nodes {
-views[i] = StepView{
-ID:     n.ID,
-Name:   n.Name,
-Status: string(n.Status),
-Depth:  n.Depth,
-}
-}
-return views
+	nodes := m.graph.Nodes()
+	views := make([]StepView, len(nodes))
+	for i, n := range nodes {
+		views[i] = StepView{
+			ID:     n.ID,
+			Name:   n.Name,
+			Status: string(n.Status),
+			Depth:  n.Depth,
+		}
+	}
+	return views
 }
 
 // GetDisplaySteps returns steps in render (tree) order with depth/indent info.
@@ -127,23 +127,23 @@ func (m *TUIApp) GetRawSteps() []StepView {
 
 // GetStepOutputStr returns the accumulated stdout captured for a CLI step.
 func (m *TUIApp) GetStepOutputStr(stepID string) string {
-node := m.graph.Node(stepID)
-if node == nil {
-return ""
-}
-return node.Output
+	node := m.graph.Node(stepID)
+	if node == nil {
+		return ""
+	}
+	return node.Output
 }
 
 // GetActiveFormFieldValue returns the current value of a named field in the
 // active MultiFieldFormModel. Returns "" if no form is active or field not found.
 func (m *TUIApp) GetActiveFormFieldValue(fieldName string) string {
-if m.activeInteraction == nil {
-return ""
-}
-if fm, ok := m.activeInteraction.(interaction.MultiFieldFormModel); ok {
-return fm.FieldValue(fieldName)
-}
-return ""
+	if m.activeInteraction == nil {
+		return ""
+	}
+	if fm, ok := m.activeInteraction.(interaction.MultiFieldFormModel); ok {
+		return fm.FieldValue(fieldName)
+	}
+	return ""
 }
 
 // IsRunCompleted returns true when the run has completed successfully.
@@ -176,19 +176,21 @@ func (m *TUIApp) GetLastFormPrompt() string { return m.lastFormPrompt }
 // counted once per iteration. Useful for asserting that an iterate body
 // ran the expected number of times.
 func (m *TUIApp) GetStepCount(idPrefix string) int {
-count := 0
-for i := range m.steps {
-if strings.HasPrefix(m.steps[i].ID, idPrefix) {
-count++
-}
-}
-return count
+	count := 0
+	for i := range m.steps {
+		if strings.HasPrefix(m.steps[i].ID, idPrefix) {
+			count++
+		}
+	}
+	return count
 }
 
 // Used in E2E tests to auto-answer prompts without simulating keystrokes.
 func (m *TUIApp) ForceRespond(r session.InteractionResponse) {
-m.sess.Respond(r)
-m.activeInteraction = nil
+	m.sess.Respond(r)
+	m.activeInteraction = nil
+	m.reviewingInteraction = false
+	m.outputScroll = 0
 }
 
 // GetView returns the current rendered view of the TUI (for snapshot assertions).

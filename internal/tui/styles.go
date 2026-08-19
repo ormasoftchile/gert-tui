@@ -32,6 +32,14 @@ var (
 			Background(ColorSurface0).
 			Foreground(ColorSubtext0).
 			Padding(0, 1)
+
+	// WarningStyle renders nonfatal, coded advisories (e.g. ENUM-W001,
+	// CE-W-01) distinctly from both the normal status bar and a fatal
+	// error: yellow, not red, and never gates the run.
+	WarningStyle = lipgloss.NewStyle().
+			Background(ColorSurface0).
+			Foreground(ColorYellow).
+			Padding(0, 1)
 )
 
 // Step status styles

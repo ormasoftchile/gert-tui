@@ -4,6 +4,7 @@ package tui_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -33,12 +34,12 @@ func sendMsg(app *tui.TUIApp, msg tea.Msg) (*tui.TUIApp, tea.Cmd) {
 func TestApp_StepListUpdatesOnStarted(t *testing.T) {
 	script := session.NewScript().
 		EmitStepStarted("step1", "Step 1", "cli")
-	
+
 	app := newTestAppWithSession(script)
-	
+
 	// Send StepStartedMsg directly
 	app, _ = sendMsg(app, session.StepStartedMsg{StepID: "step1", Title: "Step 1", Type: "cli"})
-	
+
 	if got := app.GetStepStatus("step1"); got != "running" {
 		t.Errorf("want step1 status=running, got %q", got)
 	}
@@ -49,15 +50,15 @@ func TestApp_StepListUpdatesOnCompleted(t *testing.T) {
 	script := session.NewScript().
 		EmitStepStarted("step1", "Step 1", "cli").
 		EmitStepCompleted("step1")
-	
+
 	app := newTestAppWithSession(script)
-	
+
 	// First send StepStartedMsg to add the step
 	app, _ = sendMsg(app, session.StepStartedMsg{StepID: "step1", Title: "Step 1", Type: "cli"})
-	
+
 	// Then send StepCompletedMsg
 	app, _ = sendMsg(app, session.StepCompletedMsg{StepID: "step1"})
-	
+
 	if got := app.GetStepStatus("step1"); got != "completed" {
 		t.Errorf("want step1 status=completed, got %q", got)
 	}
@@ -68,12 +69,12 @@ func TestApp_OutputAppendsOnOutput(t *testing.T) {
 	script := session.NewScript().
 		EmitStepStarted("step1", "Step 1", "cli").
 		EmitStepOutput("step1", "hello world")
-	
+
 	app := newTestAppWithSession(script)
-	
+
 	// Send StepOutputMsg directly
 	app, _ = sendMsg(app, session.StepOutputMsg{StepID: "step1", Text: "hello world"})
-	
+
 	output := app.GetStepOutput("step1")
 	found := false
 	for _, line := range output {
@@ -91,20 +92,20 @@ func TestApp_OutputAppendsOnOutput(t *testing.T) {
 func TestApp_ShowsChoiceModelWhenPrompted(t *testing.T) {
 	script := session.NewScript().
 		AskChoice("step1", "Choose an option", []session.ChoiceOption{{Label: "a", Value: "a"}, {Label: "b", Value: "b"}})
-	
+
 	app := newTestAppWithSession(script)
-	
+
 	// Send ChoiceRequestMsg directly
 	app, _ = sendMsg(app, session.ChoiceRequestMsg{
 		StepID:  "step1",
 		Prompt:  "Choose an option",
 		Options: []session.ChoiceOption{{Label: "a", Value: "a"}, {Label: "b", Value: "b"}},
 	})
-	
+
 	if !app.HasActiveInteraction() {
 		t.Error("expected HasActiveInteraction() == true after ChoiceRequestMsg")
 	}
-	
+
 	if got := app.GetActiveInteractionKind(); got != "choice" {
 		t.Errorf("want interaction kind=choice, got %q", got)
 	}
@@ -117,9 +118,9 @@ func TestApp_ShowsFormModelWhenPrompted(t *testing.T) {
 			{Name: "f1", Label: "Field 1", Required: true},
 			{Name: "f2", Label: "Field 2", Required: false},
 		})
-	
+
 	app := newTestAppWithSession(script)
-	
+
 	// Send FormRequestMsg directly (2 fields → MultiFieldFormModel)
 	app, _ = sendMsg(app, session.FormRequestMsg{
 		StepID: "step1",
@@ -129,11 +130,11 @@ func TestApp_ShowsFormModelWhenPrompted(t *testing.T) {
 			{Name: "f2", Label: "Field 2", Required: false},
 		},
 	})
-	
+
 	if !app.HasActiveInteraction() {
 		t.Error("expected HasActiveInteraction() == true after FormRequestMsg")
 	}
-	
+
 	if got := app.GetActiveInteractionKind(); got != "form" {
 		t.Errorf("want interaction kind=form, got %q", got)
 	}
@@ -143,34 +144,34 @@ func TestApp_ShowsFormModelWhenPrompted(t *testing.T) {
 func TestApp_SubmittingInteractionRespondsToSession(t *testing.T) {
 	script := session.NewScript().
 		AskChoice("step1", "Choose", []session.ChoiceOption{{Label: "option1", Value: "option1"}, {Label: "option2", Value: "option2"}})
-	
+
 	fake := session.NewFakeSession(script)
 	app := tui.NewTUIApp(fake, "test-runbook")
 	fake.Start(context.Background())
-	
+
 	// Size the window
 	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	app = m.(*tui.TUIApp)
-	
+
 	// Send ChoiceRequestMsg
 	app, _ = sendMsg(app, session.ChoiceRequestMsg{
 		StepID:  "step1",
 		Prompt:  "Choose",
 		Options: []session.ChoiceOption{{Label: "option1", Value: "option1"}, {Label: "option2", Value: "option2"}},
 	})
-	
+
 	if !app.HasActiveInteraction() {
 		t.Fatal("expected active interaction after ChoiceRequestMsg")
 	}
-	
+
 	// Press Down to select second option
 	m2, _ := app.Update(tea.KeyMsg{Type: tea.KeyDown})
 	app = m2.(*tui.TUIApp)
-	
+
 	// Press Enter to submit
 	m3, cmd := app.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	app = m3.(*tui.TUIApp)
-	
+
 	// The Enter produces a DoneMsg — send it back to the app
 	if cmd != nil {
 		doneMsg := cmd()
@@ -179,7 +180,7 @@ func TestApp_SubmittingInteractionRespondsToSession(t *testing.T) {
 			app = m4.(*tui.TUIApp)
 		}
 	}
-	
+
 	// FakeSession should have recorded the choice response
 	responses := fake.Responses()
 	if len(responses) == 0 {
@@ -188,7 +189,7 @@ func TestApp_SubmittingInteractionRespondsToSession(t *testing.T) {
 	if responses[0].Kind != "choice" {
 		t.Errorf("want response kind=choice, got %q", responses[0].Kind)
 	}
-	
+
 	// After submit, activeInteraction should be nil
 	if app.HasActiveInteraction() {
 		t.Error("expected no active interaction after submit")
@@ -199,16 +200,16 @@ func TestApp_SubmittingInteractionRespondsToSession(t *testing.T) {
 func TestApp_RunCompletedIssuesQuit(t *testing.T) {
 	script := session.NewScript().
 		EmitRunCompleted()
-	
+
 	app := newTestAppWithSession(script)
-	
+
 	// Send RunCompletedMsg
 	app, _ = sendMsg(app, session.RunCompletedMsg{})
-	
+
 	if got := app.GetRunStatus(); got != "completed" {
 		t.Errorf("want run status=completed, got %q", got)
 	}
-	
+
 	// Run completed should NOT quit immediately — user must press q.
 	// Verify that pressing q now quits.
 	_, cmd := sendMsg(app, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
@@ -225,16 +226,16 @@ func TestApp_RunCompletedIssuesQuit(t *testing.T) {
 func TestApp_RunFailedShowsErrorBanner(t *testing.T) {
 	script := session.NewScript().
 		EmitRunFailed("network error")
-	
+
 	app := newTestAppWithSession(script)
-	
+
 	// Send RunFailedMsg
 	app, _ = sendMsg(app, session.RunFailedMsg{Reason: "network error"})
-	
+
 	if got := app.GetRunStatus(); got != "failed" {
 		t.Errorf("want run status=failed, got %q", got)
 	}
-	
+
 	if got := app.GetErr(); got != "network error" {
 		t.Errorf("want err=network error, got %q", got)
 	}
@@ -291,12 +292,12 @@ func TestApp_FullDnsFailFlow(t *testing.T) {
 
 	// Step 1: drain until choice interaction appears
 	app = drainUntilInteraction(app)
-	
+
 	// At this point, net-check should be completed
 	if got := app.GetStepStatus("net-check"); got != "completed" {
 		t.Errorf("want net-check=completed, got %q", got)
 	}
-	
+
 	// Choice interaction should be active
 	if !app.HasActiveInteraction() {
 		t.Fatal("expected choice interaction after route-decision")
@@ -377,7 +378,7 @@ func TestApp_FullDnsFailFlow(t *testing.T) {
 
 	// Step 5: Drain remaining messages (branch-diagnostics completed, run completed)
 	app = drainUntilInteraction(app) // This will return when no more interactions
-	
+
 	// The run should be completed now
 	if got := app.GetRunStatus(); got != "completed" {
 		t.Errorf("want final status=completed, got %q", got)
@@ -515,46 +516,48 @@ func TestView_StepTitleShownInStepList(t *testing.T) {
 	}
 }
 
-
 // TestApp_DisplayOrder_NestedChain checks that the rendered display reflects
 // authoring order. The engine emits step/started on step entry (outermost
 // first for sequential includes), so arrival order already matches authoring
 // order — we just verify it survives addOrUpdateStep.
 func TestApp_DisplayOrder_NestedChain(t *testing.T) {
-app := tui.NewTUIApp(session.NewFakeSession(session.NewScript()), "test")
+	app := tui.NewTUIApp(session.NewFakeSession(session.NewScript()), "test")
 
-msgs := []session.StepStartedMsg{
-{StepID: "invoke_level_2", Title: "Invoke level 2", Type: "include", NestDepth: 0, DisplayOrder: 0},
-{StepID: "invoke_level_3", Title: "Invoke level 3", Type: "include", NestDepth: 1, DisplayOrder: 1},
-{StepID: "invoke_level_4", Title: "Invoke level 4", Type: "include", NestDepth: 2, DisplayOrder: 2},
-{StepID: "invoke_level_5", Title: "Invoke level 5", Type: "include", NestDepth: 3, DisplayOrder: 3},
-{StepID: "done",           Title: "Chain complete", Type: "noop",    NestDepth: 4, DisplayOrder: 4},
-}
-for _, msg := range msgs {
-m, _ := app.Update(msg)
-app = m.(*tui.TUIApp)
-}
+	msgs := []session.StepStartedMsg{
+		{StepID: "invoke_level_2", Title: "Invoke level 2", Type: "include", NestDepth: 0, DisplayOrder: 0},
+		{StepID: "invoke_level_3", Title: "Invoke level 3", Type: "include", NestDepth: 1, DisplayOrder: 1},
+		{StepID: "invoke_level_4", Title: "Invoke level 4", Type: "include", NestDepth: 2, DisplayOrder: 2},
+		{StepID: "invoke_level_5", Title: "Invoke level 5", Type: "include", NestDepth: 3, DisplayOrder: 3},
+		{StepID: "done", Title: "Chain complete", Type: "noop", NestDepth: 4, DisplayOrder: 4},
+	}
+	for _, msg := range msgs {
+		m, _ := app.Update(msg)
+		app = m.(*tui.TUIApp)
+	}
 
-got := app.GetDisplaySteps()
-want := []struct{ id string; depth int }{
-{"invoke_level_2", 0},
-{"invoke_level_3", 1},
-{"invoke_level_4", 2},
-{"invoke_level_5", 3},
-{"done",           4},
-}
+	got := app.GetDisplaySteps()
+	want := []struct {
+		id    string
+		depth int
+	}{
+		{"invoke_level_2", 0},
+		{"invoke_level_3", 1},
+		{"invoke_level_4", 2},
+		{"invoke_level_5", 3},
+		{"done", 4},
+	}
 
-if len(got) != len(want) {
-t.Fatalf("len(GetDisplaySteps)=%d, want %d; steps=%v", len(got), len(want), got)
-}
-for i, w := range want {
-if got[i].ID != w.id {
-t.Errorf("display[%d]: got ID=%q, want %q", i, got[i].ID, w.id)
-}
-if got[i].Depth != w.depth {
-t.Errorf("display[%d] %q: got Depth=%d, want %d", i, w.id, got[i].Depth, w.depth)
-}
-}
+	if len(got) != len(want) {
+		t.Fatalf("len(GetDisplaySteps)=%d, want %d; steps=%v", len(got), len(want), got)
+	}
+	for i, w := range want {
+		if got[i].ID != w.id {
+			t.Errorf("display[%d]: got ID=%q, want %q", i, got[i].ID, w.id)
+		}
+		if got[i].Depth != w.depth {
+			t.Errorf("display[%d] %q: got Depth=%d, want %d", i, w.id, got[i].Depth, w.depth)
+		}
+	}
 }
 
 // Right panel content tests
@@ -562,32 +565,32 @@ t.Errorf("display[%d] %q: got Depth=%d, want %d", i, w.id, got[i].Depth, w.depth
 // TestApp_RightPanel_DetailCard_NoOutput verifies that focusing a step with no output
 // shows a detail card with its name, kind, and status — not a blank panel.
 func TestApp_RightPanel_DetailCard_NoOutput(t *testing.T) {
-app := tui.NewTUIApp(session.NewFakeSession(session.NewScript()), "test")
-m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
-app = m.(*tui.TUIApp)
+	app := tui.NewTUIApp(session.NewFakeSession(session.NewScript()), "test")
+	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	app = m.(*tui.TUIApp)
 
-app, _ = sendMsg(app, session.StepStartedMsg{StepID: "done", Title: "Chain complete", Type: "noop", NestDepth: 0, DisplayOrder: 0})
-app, _ = sendMsg(app, session.StepCompletedMsg{StepID: "done"})
+	app, _ = sendMsg(app, session.StepStartedMsg{StepID: "done", Title: "Chain complete", Type: "noop", NestDepth: 0, DisplayOrder: 0})
+	app, _ = sendMsg(app, session.StepCompletedMsg{StepID: "done"})
 
-app.FocusStep("done")
+	app.FocusStep("done")
 
-got := app.GetRightPanelContent()
+	got := app.GetRightPanelContent()
 
-if !strings.Contains(got, "Chain complete") {
-t.Errorf("detail card should contain step name 'Chain complete', got:\n%s", got)
-}
-if !strings.Contains(got, "noop") {
-t.Errorf("detail card should contain kind 'noop', got:\n%s", got)
-}
-if !strings.Contains(got, "completed") {
-t.Errorf("detail card should contain status 'completed', got:\n%s", got)
-}
-if !strings.Contains(got, "(no-op step)") {
-t.Errorf("noop detail card should contain '(no-op step)', got:\n%s", got)
-}
-if strings.Contains(got, "(no output)") {
-t.Errorf("noop detail card should not show '(no output)' placeholder, got:\n%s", got)
-}
+	if !strings.Contains(got, "Chain complete") {
+		t.Errorf("detail card should contain step name 'Chain complete', got:\n%s", got)
+	}
+	if !strings.Contains(got, "noop") {
+		t.Errorf("detail card should contain kind 'noop', got:\n%s", got)
+	}
+	if !strings.Contains(got, "completed") {
+		t.Errorf("detail card should contain status 'completed', got:\n%s", got)
+	}
+	if !strings.Contains(got, "(no-op step)") {
+		t.Errorf("noop detail card should contain '(no-op step)', got:\n%s", got)
+	}
+	if strings.Contains(got, "(no output)") {
+		t.Errorf("noop detail card should not show '(no output)' placeholder, got:\n%s", got)
+	}
 }
 
 // TestApp_RightPanel_IterateDetail verifies that focusing an iterate step
@@ -647,95 +650,154 @@ func TestApp_RightPanel_BranchDetail(t *testing.T) {
 // TestApp_RightPanel_StepOutput verifies that when a step has captured stdout, the right
 // panel shows that output (not the detail card).
 func TestApp_RightPanel_StepOutput(t *testing.T) {
-app := tui.NewTUIApp(session.NewFakeSession(session.NewScript()), "test")
-m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
-app = m.(*tui.TUIApp)
+	app := tui.NewTUIApp(session.NewFakeSession(session.NewScript()), "test")
+	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	app = m.(*tui.TUIApp)
 
-app, _ = sendMsg(app, session.StepStartedMsg{StepID: "ping", Title: "Ping host", Type: "cli", NestDepth: 0, DisplayOrder: 0})
-app, _ = sendMsg(app, session.StepOutputMsg{StepID: "ping", Text: "PING 8.8.8.8: 56 bytes"})
-app, _ = sendMsg(app, session.StepCompletedMsg{StepID: "ping"})
+	app, _ = sendMsg(app, session.StepStartedMsg{StepID: "ping", Title: "Ping host", Type: "cli", NestDepth: 0, DisplayOrder: 0})
+	app, _ = sendMsg(app, session.StepOutputMsg{StepID: "ping", Text: "PING 8.8.8.8: 56 bytes"})
+	app, _ = sendMsg(app, session.StepCompletedMsg{StepID: "ping"})
 
-app.FocusStep("ping")
+	app.FocusStep("ping")
 
-got := app.GetRightPanelContent()
+	got := app.GetRightPanelContent()
 
-if !strings.Contains(got, "PING 8.8.8.8") {
-t.Errorf("right panel should show stdout when available, got:\n%s", got)
-}
-if strings.Contains(got, "Kind:") {
-t.Errorf("right panel should not show detail card when output exists, got:\n%s", got)
-}
+	if !strings.Contains(got, "PING 8.8.8.8") {
+		t.Errorf("right panel should show stdout when available, got:\n%s", got)
+	}
+	if strings.Contains(got, "Kind:") {
+		t.Errorf("right panel should not show detail card when output exists, got:\n%s", got)
+	}
 }
 
 // TestApp_RightPanel_Unfocused_NoOutput verifies that when nothing is focused and no step
 // has output, the panel shows the "(no output)" placeholder.
 func TestApp_RightPanel_Unfocused_NoOutput(t *testing.T) {
-app := tui.NewTUIApp(session.NewFakeSession(session.NewScript()), "test")
-m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
-app = m.(*tui.TUIApp)
+	app := tui.NewTUIApp(session.NewFakeSession(session.NewScript()), "test")
+	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	app = m.(*tui.TUIApp)
 
-app, _ = sendMsg(app, session.StepStartedMsg{StepID: "s1", Title: "Noop", Type: "noop"})
-app, _ = sendMsg(app, session.StepCompletedMsg{StepID: "s1"})
+	app, _ = sendMsg(app, session.StepStartedMsg{StepID: "s1", Title: "Noop", Type: "noop"})
+	app, _ = sendMsg(app, session.StepCompletedMsg{StepID: "s1"})
 
-got := app.GetRightPanelContent()
-if !strings.Contains(got, "(no output)") {
-t.Errorf("unfocused panel with no output should show '(no output)', got:\n%s", got)
-}
+	got := app.GetRightPanelContent()
+	if !strings.Contains(got, "(no output)") {
+		t.Errorf("unfocused panel with no output should show '(no output)', got:\n%s", got)
+	}
 }
 
 // TestApp_RightPanel_Unfocused_WithOutput verifies that unfocused panel aggregates all step output.
 func TestApp_RightPanel_Unfocused_WithOutput(t *testing.T) {
-app := tui.NewTUIApp(session.NewFakeSession(session.NewScript()), "test")
-m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
-app = m.(*tui.TUIApp)
+	app := tui.NewTUIApp(session.NewFakeSession(session.NewScript()), "test")
+	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	app = m.(*tui.TUIApp)
 
-app, _ = sendMsg(app, session.StepStartedMsg{StepID: "s1", Title: "Step 1", Type: "cli"})
-app, _ = sendMsg(app, session.StepOutputMsg{StepID: "s1", Text: "line from step1"})
-app, _ = sendMsg(app, session.StepCompletedMsg{StepID: "s1"})
+	app, _ = sendMsg(app, session.StepStartedMsg{StepID: "s1", Title: "Step 1", Type: "cli"})
+	app, _ = sendMsg(app, session.StepOutputMsg{StepID: "s1", Text: "line from step1"})
+	app, _ = sendMsg(app, session.StepCompletedMsg{StepID: "s1"})
 
-got := app.GetRightPanelContent()
-if !strings.Contains(got, "line from step1") {
-t.Errorf("unfocused panel with output should show aggregated output, got:\n%s", got)
+	got := app.GetRightPanelContent()
+	if !strings.Contains(got, "line from step1") {
+		t.Errorf("unfocused panel with output should show aggregated output, got:\n%s", got)
+	}
 }
+
+func TestApp_PendingFormAllowsReviewingPreviousStep(t *testing.T) {
+	app := tui.NewTUIApp(session.NewFakeSession(session.NewScript()), "test")
+	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	app = m.(*tui.TUIApp)
+
+	app, _ = sendMsg(app, session.StepStartedMsg{StepID: "ping", Title: "Ping host", Type: "tool"})
+	app, _ = sendMsg(app, session.StepOutputMsg{StepID: "ping", Text: "three replies received"})
+	app, _ = sendMsg(app, session.StepCompletedMsg{StepID: "ping"})
+	app, _ = sendMsg(app, session.StepStartedMsg{StepID: "review", Title: "Review results", Type: "collector"})
+	app, _ = sendMsg(app, session.FormRequestMsg{
+		StepID: "review",
+		Prompt: "Provide feedback",
+		Fields: []session.FormField{{Name: "notes", Label: "Notes", Type: "text"}},
+	})
+
+	app, _ = sendMsg(app, tea.KeyMsg{Type: tea.KeyEsc})
+
+	if !app.HasActiveInteraction() {
+		t.Fatal("reviewing prior output must preserve the pending form")
+	}
+	if got := app.GetView(); !strings.Contains(got, "three replies received") {
+		t.Fatalf("review mode should show the previous tool output, got:\n%s", got)
+	}
+	if got := app.GetView(); !strings.Contains(got, "Reviewing run output") || strings.Contains(got, "Provide feedback") {
+		t.Fatalf("review mode should collapse the form into a review footer, got:\n%s", got)
+	}
+	app, _ = sendMsg(app, tea.KeyMsg{Type: tea.KeyEsc})
+	if got := app.GetView(); !strings.Contains(got, "Provide feedback") {
+		t.Fatalf("leaving review mode should restore the pending form, got:\n%s", got)
+	}
+}
+
+func TestApp_PageUpScrollsOverflowingStepOutput(t *testing.T) {
+	app := tui.NewTUIApp(session.NewFakeSession(session.NewScript()), "test")
+	m, _ := app.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
+	app = m.(*tui.TUIApp)
+
+	app, _ = sendMsg(app, session.StepStartedMsg{StepID: "tool", Title: "Verbose tool", Type: "tool"})
+	lines := make([]string, 40)
+	for i := range lines {
+		lines[i] = fmt.Sprintf("output-line-%02d", i+1)
+	}
+	app, _ = sendMsg(app, session.StepOutputMsg{StepID: "tool", Text: strings.Join(lines, "\n")})
+	app, _ = sendMsg(app, session.StepCompletedMsg{StepID: "tool"})
+	app, _ = sendMsg(app, session.RunCompletedMsg{})
+	app.FocusStep("tool")
+
+	before := app.GetView()
+	if !strings.Contains(before, "output-line-40") {
+		t.Fatalf("output should initially follow the tail, got:\n%s", before)
+	}
+
+	app, _ = sendMsg(app, tea.KeyMsg{Type: tea.KeyPgUp})
+	after := app.GetView()
+	if strings.Contains(after, "output-line-40") || !strings.Contains(after, "output-line-01") {
+		t.Fatalf("PageUp should reveal earlier output, got:\n%s", after)
+	}
 }
 
 // TestApp_FocusNavigationUsesDisplayOrder verifies that ↑/↓ navigation focuses
 // steps in arrival order (which equals authoring order for sequential
 // execution).
 func TestApp_FocusNavigationUsesDisplayOrder(t *testing.T) {
-app := tui.NewTUIApp(session.NewFakeSession(session.NewScript()), "test")
-m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
-app = m.(*tui.TUIApp)
+	app := tui.NewTUIApp(session.NewFakeSession(session.NewScript()), "test")
+	m, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	app = m.(*tui.TUIApp)
 
-msgs := []session.StepStartedMsg{
-{StepID: "invoke_level_2", Title: "Invoke level 2", Type: "include", NestDepth: 0, DisplayOrder: 0},
-{StepID: "invoke_level_3", Title: "Invoke level 3", Type: "include", NestDepth: 1, DisplayOrder: 1},
-{StepID: "invoke_level_4", Title: "Invoke level 4", Type: "include", NestDepth: 2, DisplayOrder: 2},
-{StepID: "invoke_level_5", Title: "Invoke level 5", Type: "include", NestDepth: 3, DisplayOrder: 3},
-{StepID: "done",           Title: "Chain complete", Type: "noop",    NestDepth: 4, DisplayOrder: 4},
-}
-for _, msg := range msgs {
-app, _ = sendMsg(app, msg)
-app, _ = sendMsg(app, session.StepCompletedMsg{StepID: msg.StepID})
-}
-app, _ = sendMsg(app, session.RunCompletedMsg{})
+	msgs := []session.StepStartedMsg{
+		{StepID: "invoke_level_2", Title: "Invoke level 2", Type: "include", NestDepth: 0, DisplayOrder: 0},
+		{StepID: "invoke_level_3", Title: "Invoke level 3", Type: "include", NestDepth: 1, DisplayOrder: 1},
+		{StepID: "invoke_level_4", Title: "Invoke level 4", Type: "include", NestDepth: 2, DisplayOrder: 2},
+		{StepID: "invoke_level_5", Title: "Invoke level 5", Type: "include", NestDepth: 3, DisplayOrder: 3},
+		{StepID: "done", Title: "Chain complete", Type: "noop", NestDepth: 4, DisplayOrder: 4},
+	}
+	for _, msg := range msgs {
+		app, _ = sendMsg(app, msg)
+		app, _ = sendMsg(app, session.StepCompletedMsg{StepID: msg.StepID})
+	}
+	app, _ = sendMsg(app, session.RunCompletedMsg{})
 
-// Press ↓ once — should focus display position 0 = "Invoke level 2"
-app, _ = sendMsg(app, tea.KeyMsg{Type: tea.KeyDown})
+	// Press ↓ once — should focus display position 0 = "Invoke level 2"
+	app, _ = sendMsg(app, tea.KeyMsg{Type: tea.KeyDown})
 
-got := app.GetRightPanelContent()
+	got := app.GetRightPanelContent()
 
-if !strings.Contains(got, "Invoke level 2") {
-t.Errorf("navigation to display[0] should show 'Invoke level 2', got:\n%s", got)
-}
-if strings.Contains(got, "Chain complete") {
-t.Errorf("display[0] must NOT show 'Chain complete' (execution order bug), got:\n%s", got)
-}
+	if !strings.Contains(got, "Invoke level 2") {
+		t.Errorf("navigation to display[0] should show 'Invoke level 2', got:\n%s", got)
+	}
+	if strings.Contains(got, "Chain complete") {
+		t.Errorf("display[0] must NOT show 'Chain complete' (execution order bug), got:\n%s", got)
+	}
 
-// Press ↓ again — should focus display position 1 = "Invoke level 3"
-app, _ = sendMsg(app, tea.KeyMsg{Type: tea.KeyDown})
-got = app.GetRightPanelContent()
-if !strings.Contains(got, "Invoke level 3") {
-t.Errorf("navigation to display[1] should show 'Invoke level 3', got:\n%s", got)
-}
+	// Press ↓ again — should focus display position 1 = "Invoke level 3"
+	app, _ = sendMsg(app, tea.KeyMsg{Type: tea.KeyDown})
+	got = app.GetRightPanelContent()
+	if !strings.Contains(got, "Invoke level 3") {
+		t.Errorf("navigation to display[1] should show 'Invoke level 3', got:\n%s", got)
+	}
 }

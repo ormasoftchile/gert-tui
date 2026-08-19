@@ -487,3 +487,129 @@ t.Error("view missing cursor indicator ▸")
 }
 }
 
+
+// TestMultiFieldForm_SelectField_NoAutoSelectWhenFlagged is the regression
+// test for AR-CE-3 rule 5 ("No implicit selection. A required input with no
+// default MUST open with nothing selected.") — a select field marked
+// NoAutoSelect (as internal/enumui.BuildEnumField sets for a required enum
+// input with no validated default) must NOT preselect its first option,
+// unlike the pre-existing collector-select default-to-first behaviour
+// (TestMultiFieldForm_SelectField_DefaultsToFirstOption), which stays
+// unchanged for ordinary (non-enum) selects.
+func TestMultiFieldForm_SelectField_NoAutoSelectWhenFlagged(t *testing.T) {
+	opts := []session.ChoiceOption{
+		{Label: "Prod", Value: "prod"},
+		{Label: "Staging", Value: "staging"},
+	}
+	field := makeSelectField("env_name", "Environment", opts)
+	field.NoAutoSelect = true
+	msg := session.FormRequestMsg{
+		StepID: "step1",
+		Prompt: "Choose",
+		Fields: []session.FormField{field},
+	}
+	m := NewMultiFieldFormModel(msg)
+
+	if got := m.FieldValue("env_name"); got != "" {
+		t.Errorf("FieldValue = %q, want empty (nothing preselected)", got)
+	}
+	if got := m.selectIdxs["env_name"]; got != -1 {
+		t.Errorf("selectIdxs[env_name] = %d, want -1 (unselected sentinel)", got)
+	}
+}
+
+// TestMultiFieldForm_SelectField_NoAutoSelect_RequiredBlocksEmptySubmit
+// verifies that a NoAutoSelect required select field cannot be submitted
+// until the operator makes an explicit choice (the form's own required
+// rule, not an enum-specific rule — AR-CE-6 rule 3).
+func TestMultiFieldForm_SelectField_NoAutoSelect_RequiredBlocksEmptySubmit(t *testing.T) {
+	opts := []session.ChoiceOption{
+		{Label: "Prod", Value: "prod"},
+		{Label: "Staging", Value: "staging"},
+	}
+	field := makeSelectField("env_name", "Environment", opts)
+	field.NoAutoSelect = true
+	msg := session.FormRequestMsg{
+		StepID: "step1",
+		Prompt: "Choose",
+		Fields: []session.FormField{field},
+	}
+	var m tea.Model = NewMultiFieldFormModel(msg)
+
+	m, cmd := sendKey(m, tea.KeyEnter)
+	if cmd != nil {
+		result := cmd()
+		if _, ok := result.(DoneMsg); ok {
+			t.Fatal("expected no DoneMsg when a required NoAutoSelect field is unselected")
+		}
+	}
+	mf := toMultiForm(m)
+	if mf.err == "" {
+		t.Error("expected an error to be set")
+	}
+}
+
+// TestMultiFieldForm_SelectField_NoAutoSelect_DownRevealsFirstOption checks
+// that pressing "down" from the unselected sentinel lands on the first
+// option, and that "up" from the sentinel stays unselected (no wrap).
+func TestMultiFieldForm_SelectField_NoAutoSelect_DownRevealsFirstOption(t *testing.T) {
+	opts := []session.ChoiceOption{
+		{Label: "Prod", Value: "prod"},
+		{Label: "Staging", Value: "staging"},
+	}
+	field := makeSelectField("env_name", "Environment", opts)
+	field.NoAutoSelect = true
+	msg := session.FormRequestMsg{
+		StepID: "step1",
+		Prompt: "Choose",
+		Fields: []session.FormField{field},
+	}
+	var m tea.Model = NewMultiFieldFormModel(msg)
+
+	m, _ = sendKey(m, tea.KeyUp)
+	mf := toMultiForm(m)
+	if got := mf.FieldValue("env_name"); got != "" {
+		t.Errorf("after Up from sentinel: value = %q, want still empty (no wrap)", got)
+	}
+
+	m, _ = sendKey(m, tea.KeyDown)
+	mf = toMultiForm(m)
+	if got := mf.FieldValue("env_name"); got != "prod" {
+		t.Errorf("after Down from sentinel: value = %q, want prod (first option)", got)
+	}
+}
+
+// TestMultiFieldForm_SelectField_PreselectByDefaultUsesNFC is the regression
+// test for AR-CE-5 rule 3 / CE-U-04 (barbara-client-enum-compatibility-
+// ruling.md: "multiform.go:43-49 ... MUST be normalised on the comparison
+// path only"). A declared option in NFC form must still be preselected when
+// the supplied initial value arrives in NFD form (and vice versa) — but the
+// value that ends up submitted must be the option's own verbatim (NFC) form,
+// never a normalised copy.
+func TestMultiFieldForm_SelectField_PreselectByDefaultUsesNFC(t *testing.T) {
+	// "café" as a single precomposed é (U+00E9) — the declared, NFC member.
+	nfcMember := "caf\u00e9"
+	// The same string in NFD form: e + combining acute accent (U+0065 U+0301).
+	nfdCandidate := "cafe\u0301"
+
+	opts := []session.ChoiceOption{
+		{Label: nfcMember, Value: nfcMember},
+		{Label: "other", Value: "other"},
+	}
+	msg := session.FormRequestMsg{
+		StepID: "step1",
+		Prompt: "Choose",
+		Fields: []session.FormField{makeSelectField("locale", "Locale", opts)},
+	}
+
+	m := NewMultiFieldFormModelWithValues(msg, map[string]string{"locale": nfdCandidate})
+
+	if got := m.selectIdxs["locale"]; got != 0 {
+		t.Errorf("selectIdxs[locale] = %d, want 0 (NFD candidate must match the NFC member)", got)
+	}
+	// Submission carries the option's own verbatim value, not the raw NFD
+	// candidate that was used only for comparison.
+	if got := m.FieldValue("locale"); got != nfcMember {
+		t.Errorf("FieldValue(locale) = %q, want the declared member %q verbatim", got, nfcMember)
+	}
+}

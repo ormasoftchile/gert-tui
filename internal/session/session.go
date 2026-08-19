@@ -70,6 +70,28 @@ type RunFailedMsg struct {
 	Reason string
 }
 
+// WarningMsg carries a nonfatal, coded advisory (e.g. ENUM-W001) surfaced by
+// the engine during parsing (barbara-client-enum-compatibility-ruling.md
+// §4 rule 6: "ENUM-W001 MUST reach a human on every surface that parses a
+// runbook... AR-ENUM-12 makes the warning non-fatal, not invisible.").
+//
+// As of this change, pkg/run.Start (the shared runtime entry point this TUI
+// calls) does not yet return parse warnings to its caller (ticket
+// T-RUN-WARNINGS, tracked as defect D-4 in the ruling) — so nothing in the
+// live code path constructs a WarningMsg today. This type exists as the
+// narrow, forward-compatible adapter surface: once the shared API exposes
+// warnings (e.g. an engine.RunHandle/run.Config extension), LiveSession only
+// needs to translate them into WarningMsg, and TUIApp.Update only needs one
+// new case, without inventing a client-side warning code or blocking
+// execution on it (warnings are always advisory/non-blocking).
+type WarningMsg struct {
+	// Code is the engine-assigned code (e.g. "ENUM-W001"). Never invented
+	// client-side (§4 rule 3).
+	Code string
+	// Message is the engine's warning text, rendered verbatim.
+	Message string
+}
+
 // IterationStartedMsg indicates the iterate executor entered a new iteration
 // of its loop body. StepID is the iterate step's own ID. As is the loop
 // variable name (e.g. "svc"); Value is the current bound value
@@ -131,6 +153,21 @@ type FormField struct {
 	// InitialValue is the pre-populated value for this field (set by LiveSession
 	// when FromStep is used, to avoid race conditions).
 	InitialValue string
+
+	// NoAutoSelect, when true, tells a Type=="select" field to render with
+	// nothing preselected unless InitialValue names a member (AR-CE-3 rule 5,
+	// barbara-client-enum-compatibility-ruling.md §3: "No implicit selection.
+	// A required input with no default MUST open with nothing selected.").
+	// Existing non-enum collector selects leave this false and keep the
+	// pre-existing default-to-first-option behaviour; enum-constrained
+	// fields built from a runbook input declaration set this true.
+	NoAutoSelect bool
+
+	// EnumRedacted is true when this field renders the free-text fallback
+	// for a redact-governed enum declaration (AR-CE-6 §4, C1). When true,
+	// Options MUST be empty and Hint MAY state the permitted member count,
+	// but no member value is ever carried on this field.
+	EnumRedacted bool
 }
 
 // FormRequestMsg asks the user to fill out a multi-field form.

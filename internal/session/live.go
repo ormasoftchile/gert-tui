@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/ormasoftchile/gert/pkg/engine"
 	"github.com/ormasoftchile/gert/pkg/input"
+	parserpkg "github.com/ormasoftchile/gert/pkg/parser"
 )
 
 // LiveSession is the real implementation of Session.
@@ -23,6 +24,12 @@ type LiveSession struct {
 	subEvents     <-chan engine.Event // optional: events from sub-engines
 	stepOutputsMu sync.Mutex
 	stepOutputs   map[string]string // accumulated per step ID, protected by stepOutputsMu
+	// warnings are the non-fatal parse warnings collected by
+	// run.StartWithWarnings while loading the runbook (F-5, barbara-
+	// client-enum-parity-gate-review.md B-5/CE-W-01). Set via
+	// SetParseWarnings before Start; emitted as WarningMsg values at the
+	// start of the session, exactly once.
+	warnings []parserpkg.ParseWarning
 }
 
 // NewLiveSession creates a new LiveSession.
@@ -42,10 +49,64 @@ func NewLiveSession(handle engine.RunHandle, bridge *PromptBridge, subEvents ...
 	return s
 }
 
+// SetParseWarnings records the non-fatal parse warnings returned by
+// run.StartWithWarnings (T-RUN-WARNINGS/D-4) for emission once Start
+// runs. Call before Start; a nil or empty slice is a safe no-op.
+func (s *LiveSession) SetParseWarnings(warnings []parserpkg.ParseWarning) {
+	s.warnings = warnings
+}
+
+// emitWarnings translates s.warnings (populated via SetParseWarnings) into
+// WarningMsg values. Non-blocking with respect to the run: it never fails
+// the run and never invents a code for a message that isn't already coded
+// (e.g. "[ENUM-W001] ..."), it only splits the code the parser already
+// attached (internal/parser's ParseWarning.Message convention).
+func (s *LiveSession) emitWarnings() {
+	for _, w := range s.warnings {
+		code, message := splitWarningCode(w.Message)
+		s.msgs <- WarningMsg{Code: code, Message: message}
+	}
+}
+
+// splitWarningCode extracts a leading "[CODE] " prefix (the shape emitted by
+// internal/parser's ParseWarning.Message, e.g. "[ENUM-W001] ...") without
+// re-implementing engine warning semantics. If no bracketed prefix is
+// present, Code is empty and Message is the full string verbatim.
+func splitWarningCode(w string) (code, message string) {
+	if len(w) > 1 && w[0] == '[' {
+		if idx := indexByte(w, ']'); idx > 0 {
+			return w[1:idx], trimLeadingSpace(w[idx+1:])
+		}
+	}
+	return "", w
+}
+
+func indexByte(s string, b byte) int {
+	for i := 0; i < len(s); i++ {
+		if s[i] == b {
+			return i
+		}
+	}
+	return -1
+}
+
+func trimLeadingSpace(s string) string {
+	i := 0
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
+		i++
+	}
+	return s[i:]
+}
+
 // Start implements Session.Start.
 // It spawns goroutines to drain engine events, drive Next(), bridge prompts,
 // and (if provided) drain sub-engine events.
 func (s *LiveSession) Start(ctx context.Context) {
+	// Emit any parse warnings recorded via SetParseWarnings before
+	// stepping begins (F-5, CE-W-01): ENUM-W001 and other non-fatal
+	// coded warnings must reach the operator, but never gate the run.
+	s.emitWarnings()
+
 	// Goroutine 1: drain engine events
 	go func() {
 		for {

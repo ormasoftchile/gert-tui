@@ -203,6 +203,13 @@ func TestE2E_SimpleHealthCheck(t *testing.T) {
 	if got := app.GetStepOutputStr("review_results"); got != "" {
 		t.Errorf("review_results: collector must have empty output, got %q", got)
 	}
+	view := app.GetView()
+	t.Logf("--- simple-health-check view ---\n%s", view)
+	for _, title := range []string{"Ping host for reachability", "Check HTTP endpoint"} {
+		if !strings.Contains(view, title) {
+			t.Errorf("rendered view missing tool step %q", title)
+		}
+	}
 }
 
 // TestE2E_CollectHealth validates the iterate + accumulate + child-include + branch + display example.
